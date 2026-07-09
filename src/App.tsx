@@ -1,0 +1,3661 @@
+import { useEffect, useMemo, useState } from "react";
+import { Helmet } from "react-helmet-async";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { Swiper, SwiperSlide } from "swiper/react";
+import { Autoplay, Navigation, Pagination } from "swiper/modules";
+import "swiper/css";
+import "swiper/css/navigation";
+import "swiper/css/pagination";
+import {
+  createBoardMember,
+  createEvent,
+  createFixture,
+  createGallery,
+  createHeroSlide,
+  createNews,
+  createPlayer,
+  createSponsor,
+  createTeam,
+  deleteBoardMember,
+  deleteEvent,
+  deleteHeroSlide,
+  deleteFixture,
+  deleteGallery,
+  deleteNews,
+  deletePlayer,
+  deleteSponsor,
+  deleteTeam,
+  formatGalleryDate,
+  getAllBoardMembers,
+  getAllEvents,
+  getAllGalleries,
+  getAllNews,
+  getAllSponsors,
+  getBoardMembers,
+  getFeaturedGalleries,
+  getEvents,
+  getFixtures,
+  getGalleries,
+  getHeroSlides,
+  getPlayers,
+  getPresidentMessage,
+  getPublishedNews,
+  runLocalHeroSlidesToNewsMigration,
+  getSettings,
+  getSponsors,
+  GALLERY_LAYOUT_SLOTS,
+  parseFooterQuickLinks,
+  parseGalleryImages,
+  normalizeSocialUrl,
+  socialUrlToHandle,
+  isActiveSocialUrl,
+  isUpcomingEvent,
+  seedSampleTeams,
+  subscribeNewsletter,
+  getTeams,
+  getUpcomingEvents,
+  updateBoardMember,
+  updateEvent,
+  updateFixture,
+  updateGallery,
+  updateHeroSlide,
+  updateNews,
+  updatePlayer,
+  updateSponsor,
+  updateTeam,
+  upsertPresidentMessage,
+  upsertSettings,
+} from "./lib/api";
+import { isSupabaseConfigured } from "./lib/supabase";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
+import { useAuth } from "./auth/AuthContext";
+import type { BoardMember, Event as FederationEvent, Fixture, Gallery, GalleryLayoutSlot, HeroSlide, News, Player, PresidentMessage, SiteSetting, Sponsor, Team } from "./types/models";
+import type { FooterQuickLink } from "./lib/api";
+import { FaBars, FaBell, FaFacebookF, FaInstagram, FaLinkedinIn, FaSearch, FaTelegramPlane, FaTwitter, FaWhatsapp, FaYoutube } from "react-icons/fa";
+import { HiOutlineUsers } from "react-icons/hi2";
+import { FiActivity, FiCalendar, FiCheckCircle, FiFileText, FiImage, FiInfo, FiX, FiXCircle } from "react-icons/fi";
+
+type ToastType = "success" | "error" | "info";
+type ToastPayload = { message: string; type?: ToastType };
+
+function showToast(payload: ToastPayload) {
+  window.dispatchEvent(new CustomEvent<ToastPayload>("hfn:toast", { detail: payload }));
+}
+
+function notifySuccess(entity: string, action: "saved" | "updated" | "deleted" = "saved") {
+  showToast({ type: "success", message: `${entity} ${action}.` });
+}
+
+function notifyError(entity: string, action: "save" | "update" | "delete", reason?: string) {
+  const normalized = entity.toLowerCase();
+  showToast({
+    type: "error",
+    message: reason ? `Could not ${action} ${normalized}: ${reason}` : `Could not ${action} ${normalized}.`,
+  });
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error && typeof (error as { message: unknown }).message === "string") {
+    return (error as { message: string }).message;
+  }
+  return undefined;
+}
+
+function handleMutationError(entity: string, action: "save" | "update" | "delete") {
+  return (error: unknown) => {
+    const reason = getErrorMessage(error);
+    notifyError(entity, action, reason);
+  };
+}
+
+function ToastViewport() {
+  const [toasts, setToasts] = useState<Array<{ id: string; message: string; type: ToastType; entering: boolean; leaving: boolean }>>([]);
+  const removeToast = (id: string) => setToasts((prev) => prev.filter((item) => item.id !== id));
+  const dismissToast = (id: string) => {
+    setToasts((prev) => prev.map((item) => (item.id === id ? { ...item, leaving: true } : item)));
+    window.setTimeout(() => removeToast(id), 280);
+  };
+
+  useEffect(() => {
+    const handler = (event: CustomEvent<ToastPayload>) => {
+      const id = crypto.randomUUID();
+      const type = event.detail?.type ?? "info";
+      const message = event.detail?.message ?? "Done.";
+      setToasts((prev) => [...prev, { id, message, type, entering: true, leaving: false }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.map((item) => (item.id === id ? { ...item, entering: false } : item)));
+      }, 20);
+      window.setTimeout(() => {
+        dismissToast(id);
+      }, 3500);
+    };
+    window.addEventListener("hfn:toast", handler as EventListener);
+    return () => window.removeEventListener("hfn:toast", handler as EventListener);
+  }, []);
+
+  return (
+    <div className="pointer-events-none fixed inset-x-3 bottom-3 z-[1000] space-y-2 sm:inset-auto sm:right-4 sm:top-4 sm:bottom-auto sm:w-[360px]">
+      {toasts.map((toast, index) => (
+        <div
+          key={toast.id}
+          className={`pointer-events-auto flex items-start gap-2 rounded-xl border px-3.5 py-3 text-sm text-white shadow-lg backdrop-blur-sm transition-all duration-300 ease-out ${
+            toast.leaving
+              ? "translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+              : toast.entering
+                ? "translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+                : "translate-y-0 opacity-100"
+          } ${
+            toast.type === "success"
+              ? "border-emerald-300/50 bg-emerald-700/95"
+              : toast.type === "error"
+                ? "border-red-300/50 bg-red-700/95"
+                : "border-sky-300/50 bg-sky-700/95"
+          }`}
+          style={{ transitionDelay: toast.entering && !toast.leaving ? `${Math.min(index, 5) * 35}ms` : "0ms" }}
+        >
+          <span className="mt-0.5 shrink-0">
+            {toast.type === "success" ? <FiCheckCircle /> : toast.type === "error" ? <FiXCircle /> : <FiInfo />}
+          </span>
+          <p className="flex-1 font-medium leading-5">{toast.message}</p>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            className="pointer-events-auto inline-flex shrink-0 rounded-md p-0.5 text-white/90 transition hover:bg-black/20 hover:text-white"
+            onClick={() => dismissToast(toast.id)}
+          >
+            <FiX />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function toSlug(value: string) {
+  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+async function compressImageFile(file: File, maxWidth = 800): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Could not process image."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = () => reject(new Error("Could not load image."));
+      img.src = typeof reader.result === "string" ? reader.result : "";
+    };
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+const HERO_FALLBACK_BACKGROUNDS = [
+  "linear-gradient(135deg, #14532d 0%, #1b7f3a 45%, #2f9e44 100%)",
+  "linear-gradient(135deg, #0f3d22 0%, #1b7f3a 55%, #f59f00 180%)",
+  "linear-gradient(135deg, #0b2e1a 0%, #166534 40%, #40c057 100%)",
+];
+
+function HeroBanner({ slides, newsSlugs }: { slides: (News | HeroSlide)[]; newsSlugs?: Set<string> }) {
+  if (!slides.length) return null;
+
+  return (
+    <div className="hero-swiper relative overflow-hidden rounded-2xl border border-[#d9e2ef]/80 shadow-[0_20px_50px_-12px_rgba(10,42,88,0.35)]">
+      <Swiper
+        modules={[Autoplay, Navigation, Pagination]}
+        autoplay={{ delay: 5500, disableOnInteraction: false }}
+        loop={slides.length > 1}
+        navigation
+        pagination={{ clickable: true }}
+        className="hero-swiper-inner"
+      >
+        {slides.map((item, index) => {
+          const imageUrl = item.featured_image_url;
+                  const canOpenNewsDetail = Boolean(item.slug && newsSlugs?.has(item.slug));
+                  const readMoreTo = canOpenNewsDetail ? `/news/${item.slug}` : "/news";
+          const published = new Date(item.published_at ?? item.created_at).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          });
+
+          return (
+            <SwiperSlide key={item.id}>
+              <div className="relative min-h-[400px] md:min-h-[460px] lg:min-h-[500px]">
+                {imageUrl ? (
+                  <img
+                    src={imageUrl}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className="absolute inset-0"
+                    style={{ background: HERO_FALLBACK_BACKGROUNDS[index % HERO_FALLBACK_BACKGROUNDS.length] }}
+                  />
+                )}
+                {!imageUrl && (
+                  <div
+                    className="absolute inset-0 opacity-[0.12]"
+                    style={{
+                      backgroundImage:
+                        "repeating-linear-gradient(-45deg, transparent, transparent 12px, rgba(255,255,255,0.15) 12px, rgba(255,255,255,0.15) 24px)",
+                    }}
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-r from-[#041428]/95 via-[#0a2a58]/75 to-[#0a2a58]/25" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#041428]/80 via-transparent to-[#041428]/20" />
+                <div className="absolute -right-20 top-1/2 hidden h-72 w-72 -translate-y-1/2 rounded-full bg-[#f59f00]/20 blur-3xl lg:block" />
+
+                <div className="relative z-10 flex min-h-[400px] flex-col justify-end p-6 md:min-h-[460px] md:p-10 lg:min-h-[500px] lg:p-12">
+                  <div className="max-w-2xl">
+                    <div className="mb-4 flex flex-wrap items-center gap-3">
+                      <span className="inline-flex items-center rounded-full border border-[#f59f00]/40 bg-[#f59f00] px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-white shadow-lg shadow-[#f59f00]/25">
+                        {item.category || "Latest News"}
+                      </span>
+                      <time className="text-xs font-medium uppercase tracking-wider text-white/70">{published}</time>
+                    </div>
+                    <h2 className="text-3xl font-black leading-[1.1] tracking-tight text-white md:text-4xl lg:text-5xl lg:leading-[1.08]">
+                      {item.title}
+                    </h2>
+                    <p className="mt-4 max-w-xl text-sm leading-relaxed text-white/85 md:text-base md:leading-7">
+                      {item.summary}
+                    </p>
+                    <Link
+                      to={readMoreTo}
+                      className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#f59f00] px-7 py-3 text-xs font-bold uppercase tracking-widest text-white shadow-lg shadow-[#f59f00]/30 transition hover:-translate-y-0.5 hover:bg-[#fab005] hover:shadow-xl hover:shadow-[#f59f00]/40"
+                    >
+                      Read More
+                      <span aria-hidden className="text-sm">→</span>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </SwiperSlide>
+          );
+        })}
+      </Swiper>
+    </div>
+  );
+}
+
+function formatEventDayMonth(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { day: "--", month: "---" };
+  return {
+    day: String(date.getDate()).padStart(2, "0"),
+    month: date.toLocaleString("en-US", { month: "short" }).toUpperCase(),
+  };
+}
+
+type CalendarCell = { date: Date | null; day: number | null };
+
+function buildMonthCalendar(reference = new Date()): CalendarCell[] {
+  const year = reference.getFullYear();
+  const month = reference.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: CalendarCell[] = [];
+
+  for (let i = 0; i < firstDay.getDay(); i += 1) {
+    cells.push({ date: null, day: null });
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push({ date: new Date(year, month, day), day });
+  }
+  while (cells.length % 7 !== 0) {
+    cells.push({ date: null, day: null });
+  }
+  return cells;
+}
+
+function collectEventDaysInMonth(events: FederationEvent[], year: number, month: number) {
+  const days = new Set<number>();
+  events.forEach((event) => {
+    if (!event.published_at) return;
+    const start = new Date(event.published_at);
+    const end = event.event_end_at ? new Date(event.event_end_at) : start;
+    const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const endDate = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    while (cursor <= endDate) {
+      if (cursor.getFullYear() === year && cursor.getMonth() === month) {
+        days.add(cursor.getDate());
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  });
+  return days;
+}
+
+function isSameCalendarDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function EventCountdown({ target }: { target: string | null }) {
+  const [parts, setParts] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0, done: true });
+
+  useEffect(() => {
+    if (!target) return;
+    const tick = () => {
+      const diff = new Date(target).getTime() - Date.now();
+      if (diff <= 0) {
+        setParts({ days: 0, hours: 0, minutes: 0, seconds: 0, done: true });
+        return;
+      }
+      setParts({
+        days: Math.floor(diff / 86400000),
+        hours: Math.floor((diff % 86400000) / 3600000),
+        minutes: Math.floor((diff % 3600000) / 60000),
+        seconds: Math.floor((diff % 60000) / 1000),
+        done: false,
+      });
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [target]);
+
+  if (!target || parts.done) {
+    return <p className="text-sm font-semibold text-[#f59f00]">Event has started</p>;
+  }
+
+  return (
+    <div className="grid grid-cols-4 gap-3 text-center">
+      {[
+        { label: "Days", value: parts.days },
+        { label: "Hours", value: parts.hours },
+        { label: "Minutes", value: parts.minutes },
+        { label: "Seconds", value: parts.seconds },
+      ].map((item) => (
+        <div key={item.label} className="rounded-xl border border-white/20 bg-[#14532d]/80 px-3 py-4 text-white">
+          <p className="text-2xl font-black">{String(item.value).padStart(2, "0")}</p>
+          <p className="mt-1 text-[10px] uppercase tracking-wide text-white/75">{item.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function UpcomingEventsSection() {
+  const { data: upcoming = [] } = useQuery({ queryKey: ["upcoming-events"], queryFn: () => getUpcomingEvents(3) });
+  const { data: allEvents = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
+  const calendarMonth = useMemo(() => new Date(), []);
+  const monthLabel = calendarMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const calendarCells = useMemo(() => buildMonthCalendar(calendarMonth), [calendarMonth]);
+  const eventDaysInMonth = useMemo(
+    () => collectEventDaysInMonth(allEvents, calendarMonth.getFullYear(), calendarMonth.getMonth()),
+    [allEvents, calendarMonth],
+  );
+  const today = useMemo(() => new Date(), []);
+
+  if (!upcoming.length) return null;
+
+  return (
+    <section className="mt-4 overflow-hidden rounded-2xl border border-[#86efac] bg-[linear-gradient(135deg,#dcfce7_0%,#bbf7d0_45%,#86efac_100%)] text-[#14532d] shadow-[0_16px_40px_-20px_rgba(34,197,94,0.35)]">
+      <div className="grid gap-4 p-4 md:grid-cols-[1fr_auto] md:p-6">
+        <div>
+          <div className="mb-4 flex items-center justify-between">
+            <p className="text-sm font-bold uppercase tracking-[0.12em] text-[#14532d]">Upcoming Events</p>
+            <Link to="/events" className="text-xs font-bold uppercase tracking-wide text-[#b45309] hover:text-[#d97706]">
+              Full Events
+            </Link>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            {upcoming.map((event) => {
+              const start = formatEventDayMonth(event.published_at ?? event.created_at);
+              const end = formatEventDayMonth(event.event_end_at ?? event.published_at ?? event.created_at);
+              return (
+                <Link key={event.id} to={`/events/${event.slug}`} className="group rounded-xl border border-[#86efac] bg-white/55 p-3 transition hover:bg-white/75">
+                  <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                    {event.category || "Event"}
+                  </p>
+                  {event.featured_image_url ? (
+                    <img src={event.featured_image_url} alt={event.title} className="mt-3 h-24 w-full rounded-lg object-cover" loading="lazy" />
+                  ) : null}
+                  <div className="mt-3 flex items-end gap-2">
+                    <div>
+                      <p className="text-4xl font-light leading-none text-[#14532d]">{start.day}</p>
+                      <p className="text-xs uppercase text-[#166534]/80">{start.month}</p>
+                    </div>
+                    <p className="pb-2 text-xl text-[#166534]/50">/</p>
+                    <div>
+                      <p className="text-4xl font-light leading-none text-[#14532d]">{end.day}</p>
+                      <p className="text-xs uppercase text-[#166534]/80">{end.month}</p>
+                    </div>
+                  </div>
+                  <p className="mt-3 line-clamp-2 text-sm font-semibold leading-5 text-[#14532d]">{event.title}</p>
+                  <p className="mt-2 text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+        <aside className="rounded-xl border border-[#86efac] bg-white/50 p-4 md:w-[260px]">
+          <p className="text-center text-sm font-semibold text-[#14532d]">{monthLabel}</p>
+          <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] uppercase text-[#166534]/70">
+            {["S", "M", "T", "W", "T", "F", "S"].map((label, index) => (
+              <span key={`${label}-${index}`}>{label}</span>
+            ))}
+          </div>
+          <div className="mt-2 grid grid-cols-7 gap-1 text-center text-[11px]">
+            {calendarCells.map((cell, index) => {
+              if (!cell.date || cell.day === null) {
+                return <span key={`empty-${index}`} className="min-h-[34px] rounded py-1" aria-hidden="true" />;
+              }
+              const hasEvent = eventDaysInMonth.has(cell.day);
+              const isToday = isSameCalendarDay(cell.date, today);
+              return (
+                <span
+                  key={cell.date.toISOString()}
+                  className={`flex min-h-[34px] flex-col items-center justify-center rounded py-0.5 ${
+                    isToday
+                      ? "bg-[#14532d] font-bold text-white"
+                      : hasEvent
+                        ? "bg-[#ecfdf3] font-semibold text-[#14532d] ring-1 ring-[#86efac]"
+                        : "bg-white/70 text-[#14532d]"
+                  }`}
+                  title={hasEvent ? "Event scheduled" : undefined}
+                >
+                  <span>{cell.day}</span>
+                  {hasEvent ? <span className="text-[10px] leading-none text-[#f59f00]">*</span> : <span className="h-[10px]" aria-hidden="true" />}
+                </span>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-center text-[10px] text-[#166534]/75">
+            <span className="font-bold text-[#f59f00]">*</span> Event day
+          </p>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+function parseHomepageLayout(settings: SiteSetting | null | undefined) {
+  try {
+    return JSON.parse(settings?.homepage_layout ?? "{}") as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function isLayoutVisible(layout: Record<string, unknown>, key: string, fallback = true) {
+  const value = layout[key];
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function resolvePresidentButtonLink(buttonLink: string | null | undefined) {
+  const link = buttonLink?.trim();
+  if (!link || link === "#") return "/president-message";
+  return link;
+}
+
+function isInternalAppLink(url: string) {
+  return url.startsWith("/") && !url.startsWith("//");
+}
+
+function SponsorsSection({ fullWidth = true }: { fullWidth?: boolean }) {
+  const { data: sponsors = [] } = useQuery({ queryKey: ["sponsors"], queryFn: getSponsors });
+
+  return (
+    <section className={`mt-8 ${fullWidth ? "w-full" : "w-full lg:w-1/2"}`}>
+      <div className="rounded-2xl border border-[#d9e2ef] bg-white p-4 md:p-5">
+        <p className="text-xs font-bold uppercase tracking-wide text-[#0a2a58]">Sponsors & Partners</p>
+        {sponsors.length ? (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 md:gap-4">
+            {sponsors.map((sponsor) => {
+              const website = sponsor.summary?.trim();
+              const content = (
+                <div className="flex h-20 items-center justify-center rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-3 md:h-24">
+                  {sponsor.featured_image_url ? (
+                    <img
+                      src={sponsor.featured_image_url}
+                      alt={sponsor.title}
+                      className="max-h-full max-w-full object-contain"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="text-xs font-semibold text-[#0a2a58]">{sponsor.title}</span>
+                  )}
+                </div>
+              );
+              return website ? (
+                <a key={sponsor.id} href={website} target="_blank" rel="noopener noreferrer" className="transition hover:opacity-80">
+                  {content}
+                </a>
+              ) : (
+                <div key={sponsor.id}>{content}</div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-slate-500">Sponsor logos will appear here once added in Admin &gt; Sponsors.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const BENTO_SLOT_CLASS: Record<GalleryLayoutSlot, string> = {
+  "bento-large": "md:col-start-1 md:row-start-1 md:row-span-2 min-h-[220px] md:min-h-0",
+  "bento-small-top": "md:col-start-2 md:row-start-1 min-h-[180px] md:min-h-0",
+  "bento-small-bottom": "md:col-start-2 md:row-start-2 min-h-[180px] md:min-h-0",
+  "bento-tall": "md:col-start-3 md:row-start-1 md:row-span-2 min-h-[220px] md:min-h-0",
+};
+
+function assignGalleriesToBento(galleries: Gallery[]) {
+  const slots = GALLERY_LAYOUT_SLOTS;
+  const assigned = new Map<GalleryLayoutSlot, Gallery>();
+  const remaining = [...galleries];
+
+  for (const slot of slots) {
+    const index = remaining.findIndex((item) => item.category === slot);
+    if (index >= 0) {
+      assigned.set(slot, remaining[index]);
+      remaining.splice(index, 1);
+    }
+  }
+
+  for (const slot of slots) {
+    if (!assigned.has(slot) && remaining.length) {
+      assigned.set(slot, remaining.shift()!);
+    }
+  }
+
+  return assigned;
+}
+
+function GalleryTile({ item, className }: { item: Gallery; className: string }) {
+  return (
+    <Link
+      to={`/gallery/${item.slug}`}
+      className={`group relative block overflow-hidden bg-[#0a2a58] ${className}`}
+    >
+      {item.featured_image_url ? (
+        <img
+          src={item.featured_image_url}
+          alt={item.title}
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          loading="lazy"
+        />
+      ) : (
+        <div className="h-full w-full bg-[linear-gradient(135deg,#0a2a58,#1b7f3a)]" />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+      <div className="absolute bottom-0 left-0 p-4 text-white md:p-5">
+        <p className="text-[11px] font-medium tracking-wide text-white/90">{formatGalleryDate(item.published_at)}</p>
+        <p className="mt-1 text-sm font-bold leading-snug md:text-base">{item.title}</p>
+        {item.summary ? <p className="mt-1 line-clamp-2 text-[11px] text-white/85">{item.summary}</p> : null}
+        <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide">
+          <span aria-hidden>▶</span> View Gallery
+        </p>
+      </div>
+    </Link>
+  );
+}
+
+function GallerySection() {
+  const { data: galleries = [] } = useQuery({ queryKey: ["featured-galleries"], queryFn: () => getFeaturedGalleries(4) });
+  const bento = useMemo(() => assignGalleriesToBento(galleries), [galleries]);
+
+  if (!galleries.length) {
+    return (
+      <section className="mt-4">
+        <div className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
+          <p className="text-xs font-bold uppercase text-[#14532d]">Gallery</p>
+          <p className="mt-2 text-sm text-slate-500">Photo galleries will appear here once added in Admin &gt; Gallery.</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="mt-4">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="text-xs font-bold uppercase text-[#14532d]">Gallery</p>
+        <Link to="/gallery" className="text-xs font-bold text-[#14532d]">View All Galleries</Link>
+      </div>
+      <div className="grid grid-cols-1 gap-0 overflow-hidden rounded-2xl md:h-[520px] md:grid-cols-3 md:grid-rows-2">
+        {GALLERY_LAYOUT_SLOTS.map((slot) => {
+          const item = bento.get(slot);
+          if (!item) return null;
+          return <GalleryTile key={item.id} item={item} className={BENTO_SLOT_CLASS[slot]} />;
+        })}
+      </div>
+    </section>
+  );
+}
+
+function SiteFooter({ settings }: { settings?: SiteSetting | null }) {
+  const [newsletterEmail, setNewsletterEmail] = useState("");
+  const [newsletterFeedback, setNewsletterFeedback] = useState<string | null>(null);
+  const quickLinks = useMemo(() => parseFooterQuickLinks(settings?.footer_quick_links), [settings?.footer_quick_links]);
+  const aboutText =
+    settings?.footer_about_text?.trim() ||
+    "The Handball Federation Of Nigeria is dedicated to promoting handball at all levels across the country.";
+  const copyrightText =
+    settings?.footer_text?.trim() ||
+    `© ${new Date().getFullYear()} ${settings?.website_name ?? "Handball Federation Of Nigeria"}. All Rights Reserved.`;
+  const subscribeMutation = useMutation({
+    mutationFn: subscribeNewsletter,
+    onSuccess: () => {
+      setNewsletterFeedback("Thanks for subscribing to our newsletter.");
+      setNewsletterEmail("");
+    },
+    onError: (error: unknown) => {
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === "object" && error !== null && "message" in error && typeof (error as { message: unknown }).message === "string"
+            ? (error as { message: string }).message
+            : "Subscription failed. Please try again.";
+      setNewsletterFeedback(message);
+    },
+  });
+
+  return (
+    <footer className="mt-4 rounded-2xl bg-[#14532d] p-5 text-xs text-[#d9f2de] md:p-6">
+      <div className="grid gap-4 md:grid-cols-4">
+        <div>
+          <p className="font-bold text-white">About Us</p>
+          <p className="mt-2 leading-relaxed">{aboutText}</p>
+        </div>
+        <div>
+          <p className="font-bold text-white">Quick Links</p>
+          <p className="mt-2 leading-relaxed">
+            {quickLinks.map((link) =>
+              link.url.startsWith("http") ? (
+                <a key={`${link.label}-${link.url}`} href={link.url} className="block hover:text-white" target="_blank" rel="noopener noreferrer">
+                  {link.label}
+                </a>
+              ) : (
+                <Link key={`${link.label}-${link.url}`} to={link.url} className="block hover:text-white">
+                  {link.label}
+                </Link>
+              ),
+            )}
+          </p>
+        </div>
+        <div>
+          <p className="font-bold text-white">Contact Us</p>
+          <p className="mt-2 leading-relaxed">
+            {settings?.address ?? "123 Handball Street"}
+            <br />
+            {settings?.phone ?? "+234 123 456 7890"}
+            <br />
+            {settings?.email ?? "info@federation.com"}
+          </p>
+        </div>
+        <div>
+          <p className="font-bold text-white">Newsletter</p>
+          <form
+            className="mt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setNewsletterFeedback(null);
+              void subscribeMutation.mutateAsync(newsletterEmail);
+            }}
+          >
+            <div className="flex">
+              <input
+                className="w-full rounded-l bg-white px-2 py-2 text-[#14532d]"
+                placeholder="Enter your email"
+                type="email"
+                value={newsletterEmail}
+                onChange={(e) => setNewsletterEmail(e.target.value)}
+                required
+              />
+              <button
+                type="submit"
+                disabled={subscribeMutation.isPending}
+                className="rounded-r bg-[#f59f00] px-3 text-[10px] font-bold text-white disabled:opacity-70"
+              >
+                {subscribeMutation.isPending ? "Submitting..." : "Subscribe"}
+              </button>
+            </div>
+            {newsletterFeedback && (
+              <p className="mt-2 text-[11px] text-white/90">{newsletterFeedback}</p>
+            )}
+          </form>
+        </div>
+      </div>
+      <p className="mt-5 border-t border-white/10 pt-4 text-center text-[10px] text-[#ccead2]">{copyrightText}</p>
+    </footer>
+  );
+}
+
+function PublicLayout({ children }: { children: React.ReactNode }) {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const layout = useMemo(() => parseHomepageLayout(settings), [settings]);
+  const blockWidths = (layout.blockWidths ?? {}) as Record<string, string>;
+  const showSponsors = isLayoutVisible(layout, "showSponsorsPanel", true);
+  const showFooter = isLayoutVisible(layout, "showFooter", true);
+  const sponsorsFullWidth = blockWidths.sponsorsPanel !== "half";
+  return (
+    <div className="min-h-screen bg-[#eef2f7]">
+      <div className="bg-[#14532d] px-4 py-2 text-[11px] text-white md:px-10">
+        <div className="mx-auto flex max-w-7xl items-center justify-between">
+          <p>Announcement: {settings?.announcement_text}</p>
+          <div className="hidden items-center gap-3 md:flex">
+            {isActiveSocialUrl(settings?.facebook_url) && (
+              <a href={settings!.facebook_url!} target="_blank" rel="noopener noreferrer" aria-label="Facebook"><FaFacebookF /></a>
+            )}
+            {isActiveSocialUrl(settings?.twitter_url) && (
+              <a href={settings!.twitter_url!} target="_blank" rel="noopener noreferrer" aria-label="X"><FaTwitter /></a>
+            )}
+            {isActiveSocialUrl(settings?.instagram_url) && (
+              <a href={settings!.instagram_url!} target="_blank" rel="noopener noreferrer" aria-label="Instagram"><FaInstagram /></a>
+            )}
+            {isActiveSocialUrl(settings?.youtube_url) && (
+              <a href={settings!.youtube_url!} target="_blank" rel="noopener noreferrer" aria-label="YouTube"><FaYoutube /></a>
+            )}
+            {isActiveSocialUrl(settings?.linkedin_url) && (
+              <a href={settings!.linkedin_url!} target="_blank" rel="noopener noreferrer" aria-label="LinkedIn"><FaLinkedinIn /></a>
+            )}
+          </div>
+        </div>
+      </div>
+      <header className="border-b border-[#d9e7da] bg-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 md:px-10">
+          <Link to="/" className="text-xl font-black tracking-tight text-[#14532d]">
+            <img
+              src={settings?.logo_url || "/nhf-logo.png"}
+              alt={settings?.website_name || "Handball Federation Of Nigeria"}
+              className="h-14 w-auto"
+            />
+          </Link>
+          <button
+            type="button"
+            className="rounded border border-[#d9e7da] p-2 text-[#14532d] md:hidden"
+            aria-label="Toggle menu"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            <FaBars />
+          </button>
+          <nav className="hidden items-center gap-5 text-xs font-bold uppercase tracking-wide text-[#14532d] md:flex">
+            <Link to="/">Home</Link><Link to="/news">News</Link><Link to="/fixtures">Fixtures</Link><Link to="/teams">Teams</Link><Link to="/players">Players</Link><Link to="/board-members">Board Members</Link><Link to="/results">Results</Link><Link to="/standings">Standings</Link>
+            <form
+              className="flex items-center gap-2 rounded border border-[#d9e7da] px-2 py-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                navigate(`/search?q=${encodeURIComponent(search.trim())}`);
+              }}
+            >
+              <FaSearch />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-28 bg-transparent text-[10px] font-semibold uppercase outline-none"
+                placeholder="Search..."
+              />
+            </form>
+          </nav>
+        </div>
+        {mobileMenuOpen && (
+          <div className="border-t border-[#d9e7da] bg-white px-4 py-3 md:hidden">
+            <nav className="grid gap-3 text-sm font-bold uppercase text-[#14532d]">
+              <Link to="/" onClick={() => setMobileMenuOpen(false)}>Home</Link>
+              <Link to="/news" onClick={() => setMobileMenuOpen(false)}>News</Link>
+              <Link to="/fixtures" onClick={() => setMobileMenuOpen(false)}>Fixtures</Link>
+              <Link to="/teams" onClick={() => setMobileMenuOpen(false)}>Teams</Link>
+              <Link to="/players" onClick={() => setMobileMenuOpen(false)}>Players</Link>
+              <Link to="/board-members" onClick={() => setMobileMenuOpen(false)}>Board Members</Link>
+              <Link to="/results" onClick={() => setMobileMenuOpen(false)}>Results</Link>
+              <Link to="/standings" onClick={() => setMobileMenuOpen(false)}>Standings</Link>
+              <form
+                className="mt-1 flex items-center gap-2 rounded border border-[#d9e7da] px-2 py-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  navigate(`/search?q=${encodeURIComponent(search.trim())}`);
+                }}
+              >
+                <FaSearch />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full bg-transparent text-xs font-semibold uppercase outline-none"
+                  placeholder="Search..."
+                />
+              </form>
+            </nav>
+          </div>
+        )}
+      </header>
+      <main className="mx-auto max-w-7xl px-4 py-4 md:px-10">
+      {children}
+      </main>
+      <div className="mx-auto max-w-7xl px-4 pb-8 md:px-10">
+        {showSponsors && <SponsorsSection fullWidth={sponsorsFullWidth} />}
+        {showFooter && <SiteFooter settings={settings} />}
+      </div>
+    </div>
+  );
+}
+
+function HomePage() {
+  const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
+  const { data: heroSlides = [] } = useQuery({ queryKey: ["hero-slides"], queryFn: getHeroSlides });
+  const { data: president } = useQuery({ queryKey: ["president"], queryFn: getPresidentMessage });
+  const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const { data: players = [] } = useQuery({ queryKey: ["players"], queryFn: getPlayers });
+  const ordered = useMemo(() => [...(heroSlides.length ? heroSlides : news)].sort((a, b) => Number(b.featured) - Number(a.featured)), [heroSlides, news]);
+  const newsSlugs = useMemo(() => new Set(news.map((item) => item.slug)), [news]);
+  const nextFixture = fixtures.find((f) => f.match_status === "upcoming") ?? fixtures[0];
+  const teamName = (id: string) => teams.find((t) => t.id === id)?.name ?? "Team";
+  const topPlayers = players.slice(0, 5);
+  const layout = useMemo(() => parseHomepageLayout(settings), [settings]);
+  const sectionOrder = useMemo(() => {
+    const fallback = ["heroArea", "upcomingEvents", "presidentAndNews", "fixturesStrip", "leagueTablePanel", "featuredPlayers", "galleryPanel"];
+    const raw = Array.isArray(layout.sectionOrder) ? (layout.sectionOrder as string[]) : fallback;
+    const filtered = raw.filter((key) => key !== "sponsorsPanel" && key !== "footer");
+    let next = [...filtered];
+
+    const pIdx = next.indexOf("presidentAndNews");
+    const lIdx = next.indexOf("leagueTablePanel");
+    if (pIdx !== -1 && lIdx !== -1 && pIdx > lIdx) {
+      const [item] = next.splice(pIdx, 1);
+      next.splice(lIdx, 0, item);
+    }
+
+    const fi = next.indexOf("fixturesStrip");
+    const li = next.indexOf("leagueTablePanel");
+    if (fi !== -1 && li !== -1 && li < fi) {
+      const [league] = next.splice(li, 1);
+      const fixtureIndex = next.indexOf("fixturesStrip");
+      next.splice(fixtureIndex + 1, 0, league);
+    }
+
+    return next;
+  }, [layout]);
+  const isVisible = (key: string, fallback = true) => {
+    const value = layout[key];
+    return typeof value === "boolean" ? value : fallback;
+  };
+  const blockWidths = (layout.blockWidths ?? {}) as Record<string, string>;
+  const sectionWidthClass = (key: string) => {
+    const width = blockWidths[key];
+    return width === "half" ? "w-full lg:w-1/2" : "w-full";
+  };
+  const orderOf = (key: string) => {
+    const idx = sectionOrder.indexOf(key);
+    return idx >= 0 ? idx : 99;
+  };
+
+  return (
+    <PublicLayout>
+      <Helmet><title>Handball Federation Of Nigeria</title></Helmet>
+      {isVisible("showHeroArea", true) && (
+        <section style={{ order: orderOf("heroArea") }}>
+          <HeroBanner slides={ordered} newsSlugs={newsSlugs} />
+        </section>
+      )}
+
+      <div className="flex flex-col">
+      {isVisible("showUpcomingEvents", true) && (
+        <div style={{ order: orderOf("upcomingEvents") }}>
+          <UpcomingEventsSection />
+        </div>
+      )}
+      {isVisible("showFixturesStrip", true) && <section style={{ order: orderOf("fixturesStrip") }} className="mt-4 rounded-2xl border border-[#d9e7da] bg-[#14532d] p-4 text-white">
+        <p className="text-xs uppercase text-[#ccead2]">{nextFixture?.match_status === "live" ? "Live Match" : "Upcoming Match"}</p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-lg font-bold">
+            {teamName(nextFixture?.home_team_id ?? "")} <span className="mx-2 text-[#f59f00]">VS</span> {teamName(nextFixture?.away_team_id ?? "")}
+            <span className="ml-3 rounded bg-white/20 px-2 py-1 text-xs">{nextFixture?.home_score ?? 0} - {nextFixture?.away_score ?? 0}</span>
+          </div>
+          <div className="text-sm">{nextFixture ? `${new Date(nextFixture.kickoff_at).toLocaleString()} · ${nextFixture.venue}` : "No scheduled fixture yet"}</div>
+          <Link to="/fixtures" className="rounded bg-[#f59f00] px-4 py-2 text-xs font-bold">View Fixtures</Link>
+        </div>
+      </section>}
+
+      <section style={{ order: orderOf("presidentAndNews") }} className="mt-4 grid gap-4 lg:grid-cols-[1fr_2fr]">
+        {isVisible("showPresidentSection", true) && president && (
+          <article className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+            <p className="text-xs font-bold uppercase text-[#14532d]">President's Message</p>
+            <div className="mt-3 flex gap-3">
+              <div className="h-28 w-20 shrink-0 overflow-hidden rounded bg-slate-200">
+                {president.photo_url ? (
+                  <img
+                    src={president.photo_url}
+                    alt={president.president_name}
+                    className="h-full w-full object-cover object-[center_20%]"
+                  />
+                ) : null}
+              </div>
+              <div>
+                <h3 className="font-bold text-[#14532d]">{president.president_name}</h3>
+                <p className="text-xs text-slate-500">{president.position}</p>
+                <p className="mt-2 text-xs leading-5 text-slate-600">
+                  {president.message.length > 130 ? `${president.message.slice(0, 130)}...` : president.message}
+                </p>
+              </div>
+            </div>
+            {isInternalAppLink(resolvePresidentButtonLink(president.button_link)) ? (
+              <Link
+                to={resolvePresidentButtonLink(president.button_link)}
+                className="mt-3 block rounded bg-[#1b7f3a] py-2 text-center text-xs font-bold text-white transition hover:bg-[#166534]"
+              >
+                {president.button_text}
+              </Link>
+            ) : (
+              <a
+                className="mt-3 block rounded bg-[#1b7f3a] py-2 text-center text-xs font-bold text-white transition hover:bg-[#166534]"
+                href={resolvePresidentButtonLink(president.button_link)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {president.button_text}
+              </a>
+            )}
+          </article>
+        )}
+        {isVisible("showLatestNews", true) && <article className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-xs font-bold uppercase text-[#14532d]">Latest News</p>
+            <Link to="/news" className="text-xs font-bold text-[#14532d]">View All News</Link>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {news.slice(0, 3).map((item) => (
+              <article key={item.id} className="rounded-xl border border-[#e2e8f0] p-3">
+                {item.featured_image_url ? (
+                  <img
+                    src={item.featured_image_url}
+                    alt={item.title}
+                    className="h-20 w-full rounded object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="h-20 rounded bg-[linear-gradient(120deg,#1b7f3a,#40c057)]" />
+                )}
+                <p className="mt-2 text-[10px] font-bold uppercase text-[#2b8a3e]">{item.category}</p>
+                <h3 className="mt-1 text-sm font-bold text-[#14532d]">{item.title}</h3>
+                <Link to={`/news/${item.slug}`} className="mt-2 inline-block text-xs font-bold text-[#f59f00]">Read More</Link>
+              </article>
+            ))}
+          </div>
+        </article>}
+      </section>
+
+      {isVisible("showFeaturedPlayers", true) && <section style={{ order: orderOf("featuredPlayers") }} className="mt-4 rounded-2xl border border-[#d9e2ef] bg-white p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <p className="text-xs font-bold uppercase text-[#14532d]">National Players</p>
+          <Link to="/players" className="text-xs font-bold text-[#14532d]">View All Players</Link>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-5">
+          {topPlayers.map((player) => (
+            <Link key={player.id} to={`/players/${player.slug}`} className="rounded-xl border border-[#e2e8f0] p-3 text-center">
+              <div className="mx-auto aspect-[4/5] w-full overflow-hidden rounded-xl border border-[#ccead2] bg-[#f0f4f0]">
+                {player.profile_photo_url ? (
+                  <img src={player.profile_photo_url} alt={player.full_name} className="h-full w-full object-cover object-top" loading="lazy" />
+                ) : (
+                  <div className="flex h-full items-center justify-center bg-[linear-gradient(120deg,#0a2a58,#183d72)] text-[10px] font-bold uppercase tracking-wide text-white/80">
+                    No photo
+                  </div>
+                )}
+              </div>
+              <p className="mt-2 text-xs font-black text-[#14532d]">{player.full_name}</p>
+              <p className="text-[11px] text-slate-500">{player.club}</p>
+            </Link>
+          ))}
+        </div>
+      </section>}
+
+      {isVisible("showGalleryPanel", true) && (
+        <div style={{ order: orderOf("galleryPanel") }}>
+          <GallerySection />
+        </div>
+      )}
+
+      {isVisible("showLeagueTablePanel", true) && <section style={{ order: orderOf("leagueTablePanel") }} className={`mt-4 ${sectionWidthClass("leagueTablePanel")}`}>
+        <div className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+          <p className="text-xs font-bold uppercase text-[#14532d]">League Table</p>
+          <ul className="mt-3 space-y-2 text-sm">
+            {teams.slice(0, 5).map((team, index) => <li key={team.id} className="flex justify-between border-b pb-1"><span>{index + 1}. {team.name}</span><span>{15 - index} pts</span></li>)}
+          </ul>
+          <Link to="/standings" className="mt-3 block rounded bg-[#1b7f3a] py-2 text-center text-xs font-bold text-white">View Full Table</Link>
+        </div>
+      </section>}
+      </div>
+    </PublicLayout>
+  );
+}
+
+function NewsPage() {
+  const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
+  return <PublicLayout><div className="space-y-4">{news.map((n) => <article key={n.id} className="glass p-4"><h2 className="text-xl font-bold">{n.title}</h2><p>{n.summary}</p><Link className="text-navy" to={`/news/${n.slug}`}>Read more</Link></article>)}</div></PublicLayout>;
+}
+
+function SearchPage() {
+  const [params] = useSearchParams();
+  const q = (params.get("q") ?? "").trim().toLowerCase();
+  const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
+  const { data: players = [] } = useQuery({ queryKey: ["players"], queryFn: getPlayers });
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+
+  const newsResults = q ? news.filter((n) => `${n.title} ${n.summary} ${n.category}`.toLowerCase().includes(q)) : [];
+  const playerResults = q ? players.filter((p) => `${p.full_name} ${p.position} ${p.club}`.toLowerCase().includes(q)) : [];
+  const teamResults = q ? teams.filter((t) => `${t.name} ${t.coach ?? ""} ${t.state ?? ""}`.toLowerCase().includes(q)) : [];
+  const fixtureResults = q ? fixtures.filter((f) => `${f.competition} ${f.venue} ${f.match_status}`.toLowerCase().includes(q)) : [];
+
+  return (
+    <PublicLayout>
+      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+        <h1 className="text-2xl font-black text-[#0a2a58]">Search Results</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          {q ? `Showing results for "${params.get("q")}"` : "Enter a term in the top search bar."}
+        </p>
+      </section>
+
+      {q && (
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <section className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+            <h2 className="text-sm font-bold uppercase text-[#0a2a58]">News ({newsResults.length})</h2>
+            <div className="mt-2 space-y-2">
+              {newsResults.map((item) => (
+                <Link key={item.id} to={`/news/${item.slug}`} className="block rounded border p-2 text-sm hover:bg-slate-50">
+                  {item.title}
+                </Link>
+              ))}
+            </div>
+          </section>
+          <section className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+            <h2 className="text-sm font-bold uppercase text-[#0a2a58]">Players ({playerResults.length})</h2>
+            <div className="mt-2 space-y-2">
+              {playerResults.map((item) => (
+                <Link key={item.id} to={`/players/${item.slug}`} className="block rounded border p-2 text-sm hover:bg-slate-50">
+                  {item.full_name}
+                </Link>
+              ))}
+            </div>
+          </section>
+          <section className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+            <h2 className="text-sm font-bold uppercase text-[#0a2a58]">Teams ({teamResults.length})</h2>
+            <div className="mt-2 space-y-2">
+              {teamResults.map((item) => (
+                <Link key={item.id} to="/teams" className="block rounded border p-2 text-sm hover:bg-slate-50">
+                  {item.name}
+                </Link>
+              ))}
+            </div>
+          </section>
+          <section className="rounded-2xl border border-[#d9e2ef] bg-white p-4">
+            <h2 className="text-sm font-bold uppercase text-[#0a2a58]">Fixtures ({fixtureResults.length})</h2>
+            <div className="mt-2 space-y-2">
+              {fixtureResults.map((item) => (
+                <Link key={item.id} to={`/fixtures/${item.id}`} className="block rounded border p-2 text-sm hover:bg-slate-50">
+                  {item.competition} - {item.venue}
+                </Link>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </PublicLayout>
+  );
+}
+
+function GalleryPage() {
+  const { data: galleries = [] } = useQuery({ queryKey: ["galleries"], queryFn: getGalleries });
+  return (
+    <PublicLayout>
+      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
+        <h1 className="text-2xl font-black text-[#14532d]">Photo Galleries</h1>
+        <p className="mt-1 text-sm text-slate-600">Browse highlights and moments from Handball Federation Of Nigeria events.</p>
+      </section>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {galleries.map((item) => (
+          <Link key={item.id} to={`/gallery/${item.slug}`} className="group overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white">
+            <div className="relative h-52 overflow-hidden">
+              {item.featured_image_url ? (
+                <img src={item.featured_image_url} alt={item.title} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+              ) : (
+                <div className="h-full bg-[linear-gradient(135deg,#0a2a58,#1b7f3a)]" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
+              <div className="absolute bottom-0 left-0 p-4 text-white">
+                <p className="text-[11px]">{formatGalleryDate(item.published_at)}</p>
+                <p className="mt-1 font-bold">{item.title}</p>
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+function GalleryDetailPage() {
+  const { slug } = useParams();
+  const { data: galleries = [], isLoading } = useQuery({ queryKey: ["galleries"], queryFn: getGalleries });
+  const current = galleries.find((item) => item.slug === slug);
+  const images = useMemo(() => {
+    if (!current) return [];
+    const extras = parseGalleryImages(current.content);
+    return [current.featured_image_url, ...extras].filter((url): url is string => Boolean(url));
+  }, [current]);
+
+  if (isLoading) {
+    return (
+      <PublicLayout>
+        <div className="rounded-2xl border border-[#d9e2ef] bg-white p-6 text-sm text-slate-500">Loading gallery...</div>
+      </PublicLayout>
+    );
+  }
+  if (!current) return <Navigate to="/gallery" replace />;
+
+  return (
+    <PublicLayout>
+      <article className="rounded-2xl border border-[#d9e2ef] bg-white p-6 md:p-8">
+        <p className="text-[11px] font-medium text-slate-500">{formatGalleryDate(current.published_at)}</p>
+        <h1 className="mt-1 text-2xl font-bold text-[#14532d] md:text-3xl">{current.title}</h1>
+        {current.summary ? <p className="mt-2 text-sm text-slate-600">{current.summary}</p> : null}
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {images.map((image, index) => (
+            <img
+              key={`${current.id}-${index}`}
+              src={image}
+              alt={`${current.title} ${index + 1}`}
+              className="h-56 w-full rounded-xl object-cover md:h-64"
+              loading="lazy"
+            />
+          ))}
+        </div>
+        <Link to="/gallery" className="mt-8 inline-block text-xs font-bold text-[#14532d] hover:text-[#1b7f3a]">
+          ← Back to Galleries
+        </Link>
+      </article>
+    </PublicLayout>
+  );
+}
+
+function PresidentMessagePage() {
+  const { data: president, isLoading } = useQuery({ queryKey: ["president"], queryFn: getPresidentMessage });
+  if (isLoading) {
+    return (
+      <PublicLayout>
+        <div className="rounded-2xl border border-[#d9e2ef] bg-white p-6 text-sm text-slate-500">Loading president&apos;s message...</div>
+      </PublicLayout>
+    );
+  }
+  if (!president) return <Navigate to="/" replace />;
+
+  return (
+    <PublicLayout>
+      <article className="rounded-2xl border border-[#d9e2ef] bg-white p-6 md:p-8">
+        <p className="text-xs font-bold uppercase tracking-wide text-[#14532d]">President&apos;s Message</p>
+        <div className="mt-5 flex flex-col gap-6 md:flex-row md:items-start">
+          {president.photo_url ? (
+            <img
+              src={president.photo_url}
+              alt={president.president_name}
+              className="h-72 w-56 shrink-0 rounded-xl border border-[#e2e8f0] object-cover object-[center_20%]"
+            />
+          ) : null}
+          <div className="flex-1">
+            <h1 className="text-2xl font-bold text-[#14532d] md:text-3xl">{president.president_name}</h1>
+            <p className="mt-1 text-sm text-slate-500">{president.position}</p>
+            <div className="mt-5 whitespace-pre-wrap text-sm leading-7 text-slate-700 md:text-base">{president.message}</div>
+          </div>
+        </div>
+        <Link to="/" className="mt-8 inline-block text-xs font-bold text-[#14532d] hover:text-[#1b7f3a]">
+          ← Back to Home
+        </Link>
+      </article>
+    </PublicLayout>
+  );
+}
+
+function NewsDetailPage() {
+  const { slug } = useParams();
+  const location = useLocation();
+  const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
+  const { data: heroSlides = [] } = useQuery({ queryKey: ["hero-slides"], queryFn: getHeroSlides });
+  const current = news.find((n) => n.slug === slug);
+  if (!current) return <Navigate to="/news" replace />;
+  const matchingSlide = heroSlides.find((slide) => slide.slug === current.slug);
+  const displayImage = current.featured_image_url || matchingSlide?.featured_image_url || null;
+
+  const shareUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}${location.pathname}`
+      : `https://handballnigeria.info/news/${current.slug}`;
+  const shareText = `${current.title} - ${current.summary}`;
+  const encodedUrl = encodeURIComponent(shareUrl);
+  const encodedText = encodeURIComponent(shareText);
+
+  const shareLinks = [
+    { id: "facebook", label: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`, icon: FaFacebookF },
+    { id: "twitter", label: "X", href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedText}`, icon: FaTwitter },
+    { id: "whatsapp", label: "WhatsApp", href: `https://wa.me/?text=${encodedText}%20${encodedUrl}`, icon: FaWhatsapp },
+    { id: "linkedin", label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`, icon: FaLinkedinIn },
+    { id: "telegram", label: "Telegram", href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`, icon: FaTelegramPlane },
+  ];
+
+  return (
+    <PublicLayout>
+      <article className="glass p-6">
+        {displayImage ? (
+          <img
+            src={displayImage}
+            alt={current.title}
+            className="mb-5 h-56 w-full rounded-xl object-cover md:h-72"
+          />
+        ) : null}
+        <h1 className="text-3xl font-bold">{current.title}</h1>
+        <p className="mt-2 text-sm">{current.author}</p>
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-slate-200 py-3">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Share:</span>
+          {shareLinks.map((link) => {
+            const Icon = link.icon;
+            return (
+              <a
+                key={link.id}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Share on ${link.label}`}
+                className="inline-flex items-center gap-1 rounded-full border border-[#d9e7da] bg-white px-3 py-1.5 text-xs font-semibold text-[#14532d] transition hover:border-[#14532d] hover:bg-[#ecfdf3]"
+              >
+                <Icon className="text-[11px]" />
+                {link.label}
+              </a>
+            );
+          })}
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                if (typeof navigator !== "undefined" && navigator.share) {
+                  await navigator.share({ title: current.title, text: shareText, url: shareUrl });
+                  showToast({ type: "success", message: "Post shared." });
+                  return;
+                }
+                await navigator.clipboard.writeText(shareUrl);
+                showToast({ type: "success", message: "Post link copied." });
+              } catch {
+                showToast({ type: "error", message: "Could not share post." });
+              }
+            }}
+            className="inline-flex items-center gap-1 rounded-full bg-[#14532d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1b7f3a]"
+          >
+            Copy Link
+          </button>
+        </div>
+        <div className="prose mt-4 max-w-none">{current.content}</div>
+      </article>
+    </PublicLayout>
+  );
+}
+
+function PlayersPage() {
+  const { data: players = [] } = useQuery({ queryKey: ["players"], queryFn: getPlayers });
+  return (
+    <PublicLayout>
+      <div className="grid gap-4 md:grid-cols-3">
+        {players.map((p) => (
+          <Link key={p.id} to={`/players/${p.slug}`} className="glass overflow-hidden p-0 text-center">
+            <div className="mx-auto aspect-[4/5] w-full overflow-hidden bg-[#f0f4f0]">
+              {p.profile_photo_url ? (
+                <img src={p.profile_photo_url} alt={p.full_name} className="h-full w-full object-cover object-top" loading="lazy" />
+              ) : (
+                <div className="flex h-full items-center justify-center bg-[linear-gradient(120deg,#0a2a58,#183d72)] text-xs font-bold uppercase tracking-wide text-white/80">
+                  No photo
+                </div>
+              )}
+            </div>
+            <div className="p-4">
+              <h3 className="font-semibold">{p.full_name}</h3>
+              <p className="text-sm">{p.position} · {p.club}</p>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+function PlayerDetailPage() {
+  const { slug } = useParams();
+  const { data: players = [] } = useQuery({ queryKey: ["players"], queryFn: getPlayers });
+  const current = players.find((p) => p.slug === slug);
+  if (!current) return <Navigate to="/players" replace />;
+  return (
+    <PublicLayout>
+      <div className="glass p-6">
+        {current.profile_photo_url ? (
+          <img src={current.profile_photo_url} alt={current.full_name} className="mb-5 h-56 w-56 rounded-full border-4 border-[#ccead2] object-cover object-top" />
+        ) : null}
+        <h1 className="text-3xl font-bold">{current.full_name}</h1>
+        <p>{current.position} · {current.club}</p>
+        <p className="mt-3">{current.biography}</p>
+      </div>
+    </PublicLayout>
+  );
+}
+
+function TeamsPage() {
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  return <PublicLayout><div className="grid gap-4 md:grid-cols-3">{teams.map((t) => <article key={t.id} className="glass p-4"><h3 className="font-semibold">{t.name}</h3><p>{t.coach}</p></article>)}</div></PublicLayout>;
+}
+
+function EventsPage() {
+  const { data: events = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
+  const upcoming = events.filter(isUpcomingEvent);
+
+  return (
+    <PublicLayout>
+      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
+        <h1 className="text-2xl font-black text-[#14532d]">Upcoming Events</h1>
+        <p className="mt-1 text-sm text-slate-600">Select an event to view complete details, registration, and countdown.</p>
+      </section>
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        {upcoming.map((event) => (
+          <Link key={event.id} to={`/events/${event.slug}`} className="overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white transition hover:border-[#1b7f3a]/40 hover:shadow-sm">
+            {event.featured_image_url ? (
+              <img src={event.featured_image_url} alt={event.title} className="h-40 w-full object-cover" loading="lazy" />
+            ) : (
+              <div className="flex h-40 items-center justify-center bg-[#0a2a58] text-sm font-bold uppercase tracking-wide text-white/80">
+                {event.category || "Event"}
+              </div>
+            )}
+            <div className="p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#14532d]">
+                {new Date(event.published_at ?? event.created_at).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
+              </p>
+              <h3 className="mt-1 text-lg font-bold text-[#0a2a58]">{event.title}</h3>
+              <p className="mt-1 text-sm text-slate-600">{event.venue || event.summary || "Venue TBA"}</p>
+              {event.organizer ? <p className="mt-1 text-xs text-slate-500">Organizer: {event.organizer}</p> : null}
+              <p className="mt-3 text-xs font-bold text-[#14532d]">View details →</p>
+            </div>
+          </Link>
+        ))}
+      </div>
+      {!upcoming.length ? (
+        <p className="mt-4 rounded-xl border border-dashed border-[#d9e2ef] bg-white p-6 text-center text-sm text-slate-500">
+          No upcoming events published yet.
+        </p>
+      ) : null}
+    </PublicLayout>
+  );
+}
+
+function EventDetailPage() {
+  const { slug } = useParams();
+  const { data: events = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
+  const current = events.find((item) => item.slug === slug);
+  if (!current) return <Navigate to="/events" replace />;
+
+  const startLabel = new Date(current.published_at ?? current.created_at).toLocaleString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const endLabel = current.event_end_at
+    ? new Date(current.event_end_at).toLocaleString("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : null;
+
+  return (
+    <PublicLayout>
+      <article className="overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white">
+        {current.featured_image_url ? (
+          <img src={current.featured_image_url} alt={current.title} className="h-56 w-full object-cover md:h-80" />
+        ) : null}
+        <div className="p-6">
+          <p className="inline-flex rounded-sm bg-[#d6a50b] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0a2a58]">
+            {current.category || "Event"}
+          </p>
+          <h1 className="mt-3 text-3xl font-black text-[#0a2a58]">{current.title}</h1>
+          <div className="mt-4 grid gap-3 text-sm text-slate-600 md:grid-cols-2">
+            <p><span className="font-semibold text-[#14532d]">Starts:</span> {startLabel}</p>
+            {endLabel ? <p><span className="font-semibold text-[#14532d]">Ends:</span> {endLabel}</p> : null}
+            <p><span className="font-semibold text-[#14532d]">Venue:</span> {current.venue || current.summary || "TBA"}</p>
+            {current.organizer ? <p><span className="font-semibold text-[#14532d]">Organizer:</span> {current.organizer}</p> : null}
+          </div>
+
+          <div className="mt-6 rounded-xl border border-[#d9e2ef] bg-[#f8fafc] p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#0a2a58]">Countdown to event</p>
+            <div className="mt-4">
+              <EventCountdown target={current.published_at} />
+            </div>
+          </div>
+
+          {current.content ? (
+            <div className="mt-6 whitespace-pre-wrap text-sm leading-7 text-slate-700 md:text-base">{current.content}</div>
+          ) : null}
+
+          {current.registration_url ? (
+            <a
+              href={current.registration_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex rounded-lg bg-[#14532d] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#1b7f3a]"
+            >
+              Register for this event →
+            </a>
+          ) : null}
+
+          <Link to="/events" className="mt-8 inline-block text-xs font-bold text-[#14532d] hover:text-[#1b7f3a]">
+            ← Back to Events
+          </Link>
+        </div>
+      </article>
+    </PublicLayout>
+  );
+}
+
+function BoardMembersPage() {
+  const { data: members = [] } = useQuery({ queryKey: ["board-members"], queryFn: getBoardMembers });
+  return (
+    <PublicLayout>
+      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
+        <h1 className="text-2xl font-black text-[#14532d]">Board Members</h1>
+        <p className="mt-1 text-sm text-slate-600">Meet the leadership team of Handball Federation Of Nigeria.</p>
+      </section>
+      <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {members.map((member) => (
+          <article key={member.id} className="rounded-2xl border border-[#d9e2ef] bg-white p-5 text-center">
+            <div className="mx-auto mb-4 h-44 w-44 overflow-hidden rounded-full border-4 border-[#ccead2] bg-[#f0f4f0] shadow-sm">
+              {member.photo_url ? (
+                <img
+                  src={member.photo_url}
+                  alt={member.full_name}
+                  className="h-full w-full object-cover object-[center_20%]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(120deg,#1b7f3a,#40c057)] text-3xl font-black text-white">
+                  {member.full_name.charAt(0)}
+                </div>
+              )}
+            </div>
+            <h3 className="font-bold text-[#14532d]">{member.full_name}</h3>
+            <p className="text-xs font-semibold uppercase text-[#2b8a3e]">{member.position}</p>
+            <p className="mt-2 text-left text-sm text-slate-600">{member.bio ?? "Board member profile."}</p>
+          </article>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+function FixturesPage() {
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  return <PublicLayout><div className="space-y-4">{fixtures.map((f) => <Link key={f.id} to={`/fixtures/${f.id}`} className="glass block p-4"><h3 className="font-semibold">{f.competition}</h3><p>{new Date(f.kickoff_at).toLocaleString()} · {f.venue}</p></Link>)}</div></PublicLayout>;
+}
+
+function FixtureDetailPage() {
+  const { id } = useParams();
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  const current = fixtures.find((f) => f.id === id);
+  if (!current) return <Navigate to="/fixtures" replace />;
+  return <PublicLayout><div className="glass p-6"><h1 className="text-2xl font-bold">{current.competition}</h1><p>{current.home_score} - {current.away_score}</p><p>{current.match_status}</p></div></PublicLayout>;
+}
+
+function ResultsPage() {
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const [competition, setCompetition] = useState("all");
+  const [season, setSeason] = useState("all");
+  const [month, setMonth] = useState("all");
+  const [teamId, setTeamId] = useState("all");
+
+  const competitions = useMemo(() => Array.from(new Set(fixtures.map((f) => f.competition))), [fixtures]);
+  const seasons = useMemo(() => Array.from(new Set(fixtures.map((f) => new Date(f.kickoff_at).getFullYear().toString()))), [fixtures]);
+  const months = useMemo(() => Array.from(new Set(fixtures.map((f) => (new Date(f.kickoff_at).getMonth() + 1).toString()))), [fixtures]);
+
+  const done = fixtures.filter((f) => {
+    if (f.match_status !== "finished") return false;
+    if (competition !== "all" && f.competition !== competition) return false;
+    if (season !== "all" && new Date(f.kickoff_at).getFullYear().toString() !== season) return false;
+    if (month !== "all" && (new Date(f.kickoff_at).getMonth() + 1).toString() !== month) return false;
+    if (teamId !== "all" && f.home_team_id !== teamId && f.away_team_id !== teamId) return false;
+    return true;
+  });
+
+  const teamName = (id: string) => teams.find((t) => t.id === id)?.name ?? "Unknown Team";
+
+  return (
+    <PublicLayout>
+      <div className="glass mb-4 grid gap-2 p-4 md:grid-cols-4">
+        <select className="rounded border p-2" value={competition} onChange={(e) => setCompetition(e.target.value)}>
+          <option value="all">All Competitions</option>
+          {competitions.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <select className="rounded border p-2" value={season} onChange={(e) => setSeason(e.target.value)}>
+          <option value="all">All Seasons</option>
+          {seasons.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <select className="rounded border p-2" value={month} onChange={(e) => setMonth(e.target.value)}>
+          <option value="all">All Months</option>
+          {months.map((item) => <option key={item} value={item}>Month {item}</option>)}
+        </select>
+        <select className="rounded border p-2" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+          <option value="all">All Teams</option>
+          {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+        </select>
+      </div>
+      <div className="space-y-3">
+        {done.map((f) => (
+          <div key={f.id} className="glass p-4">
+            {f.competition}: {teamName(f.home_team_id)} {f.home_score} - {f.away_score} {teamName(f.away_team_id)}
+          </div>
+        ))}
+      </div>
+    </PublicLayout>
+  );
+}
+
+type StandingRow = {
+  teamId: string;
+  teamName: string;
+  played: number;
+  won: number;
+  draw: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDiff: number;
+  points: number;
+};
+
+function LeagueStandingsPage() {
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+
+  const standings = useMemo(() => {
+    const table = new Map<string, StandingRow>();
+    for (const team of teams) {
+      table.set(team.id, {
+        teamId: team.id,
+        teamName: team.name,
+        played: 0,
+        won: 0,
+        draw: 0,
+        lost: 0,
+        goalsFor: 0,
+        goalsAgainst: 0,
+        goalDiff: 0,
+        points: 0,
+      });
+    }
+
+    for (const fixture of fixtures) {
+      if (fixture.match_status !== "finished") continue;
+      const home = table.get(fixture.home_team_id);
+      const away = table.get(fixture.away_team_id);
+      if (!home || !away) continue;
+
+      home.played += 1;
+      away.played += 1;
+      home.goalsFor += fixture.home_score;
+      home.goalsAgainst += fixture.away_score;
+      away.goalsFor += fixture.away_score;
+      away.goalsAgainst += fixture.home_score;
+
+      if (fixture.home_score > fixture.away_score) {
+        home.won += 1;
+        home.points += 3;
+        away.lost += 1;
+      } else if (fixture.home_score < fixture.away_score) {
+        away.won += 1;
+        away.points += 3;
+        home.lost += 1;
+      } else {
+        home.draw += 1;
+        away.draw += 1;
+        home.points += 1;
+        away.points += 1;
+      }
+    }
+
+    return [...table.values()]
+      .map((row) => ({ ...row, goalDiff: row.goalsFor - row.goalsAgainst }))
+      .sort((a, b) => b.points - a.points || b.goalDiff - a.goalDiff || b.goalsFor - a.goalsFor);
+  }, [fixtures, teams]);
+
+  return (
+    <PublicLayout>
+      <h1 className="mb-4 text-3xl font-bold text-navy">League Table</h1>
+      <div className="glass overflow-x-auto p-4">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b">
+              <th className="py-2">#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th>
+            </tr>
+          </thead>
+          <tbody>
+            {standings.map((row, index) => (
+              <tr key={row.teamId} className="border-b last:border-0">
+                <td className="py-2">{index + 1}</td>
+                <td>{row.teamName}</td>
+                <td>{row.played}</td>
+                <td>{row.won}</td>
+                <td>{row.draw}</td>
+                <td>{row.lost}</td>
+                <td>{row.goalsFor}</td>
+                <td>{row.goalsAgainst}</td>
+                <td>{row.goalDiff}</td>
+                <td className="font-semibold">{row.points}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </PublicLayout>
+  );
+}
+
+function AdminLayout({ children }: { children: React.ReactNode }) {
+  const { signOut } = useAuth();
+  return (
+    <div className="grid min-h-screen grid-cols-1 bg-[#f3f6fb] md:grid-cols-[230px_1fr]">
+      <aside className="bg-[#0a2348] p-4 text-[#a8bee0]">
+        <div className="mb-6 flex items-center gap-2 text-white">
+          <div className="rounded-lg bg-[#163c73] p-2">🏐</div>
+          <p className="text-[11px] font-black uppercase leading-tight tracking-wide">Handball Portal</p>
+        </div>
+        <nav className="space-y-1 text-xs">
+          <Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin">Dashboard</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/news">News</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/players">Players</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/teams">Teams</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/fixtures">Fixtures</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/events">Events</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/board-members">Board Members</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/sponsors">Sponsors</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/gallery">Gallery</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/president-message">President Message</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/homepage-cms">Homepage CMS</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/social-media">Social Media</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/footer">Footer</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/settings">Settings</Link>
+        </nav>
+        <button onClick={() => void signOut()} className="mt-6 w-full rounded bg-[#ff7a00] px-3 py-2 text-xs font-bold text-white">Logout</button>
+      </aside>
+      <main>
+        <div className="flex items-center justify-between border-b bg-white px-6 py-4">
+          <h1 className="text-lg font-bold text-[#0a2348]">Dashboard</h1>
+          <div className="flex items-center gap-4 text-[#0a2348]"><FaBell /><FaBars /><div className="rounded-full bg-[#eaf0f8] px-3 py-1 text-xs font-bold">Admin</div></div>
+        </div>
+        <div className="p-6">{children}</div>
+      </main>
+    </div>
+  );
+}
+
+function AdminLogin() {
+  const { register, handleSubmit } = useForm<{ email: string; password: string }>();
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
+  const [loginError, setLoginError] = useState<string | null>(null);
+  return (
+    <div className="mx-auto mt-24 max-w-md rounded-xl bg-white p-6 shadow">
+      <h1 className="text-2xl font-bold text-navy">Admin Login</h1>
+      {isSupabaseConfigured ? (
+        <p className="mt-2 text-xs text-slate-600">
+          Supabase mode is active. Sign in with a Supabase Auth account that is also added to the <span className="font-semibold">admins</span> table.
+        </p>
+      ) : (
+        <p className="mt-2 text-xs text-slate-600">
+          Default local admin: <span className="font-semibold">admin@hfn.local</span> / <span className="font-semibold">Admin@12345</span>
+        </p>
+      )}
+      <form
+        onSubmit={handleSubmit(async (values) => {
+          setLoginError(null);
+          try {
+            await signIn(values.email, values.password);
+            navigate("/admin");
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Login failed.";
+            setLoginError(message);
+            showToast({ type: "error", message });
+          }
+        })}
+        className="mt-4 space-y-4"
+      >
+        <input className="w-full rounded border p-2" placeholder="Email" {...register("email")} />
+        <input className="w-full rounded border p-2" type="password" placeholder="Password" {...register("password")} />
+        {loginError ? <p className="text-xs font-medium text-red-600">{loginError}</p> : null}
+        <button className="w-full rounded bg-orange py-2 font-semibold text-white">Login</button>
+      </form>
+    </div>
+  );
+}
+
+function AdminDashboard() {
+  return (
+    <AdminLayout>
+      <div className="grid gap-4 md:grid-cols-4">
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">News</p><p className="mt-1 text-2xl font-black text-[#0a2348]">32</p></div>
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Players</p><p className="mt-1 text-2xl font-black text-[#0a2348]">86</p></div>
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Fixtures</p><p className="mt-1 text-2xl font-black text-[#0a2348]">24</p></div>
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Subscribers</p><p className="mt-1 text-2xl font-black text-[#0a2348]">1,245</p></div>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[2fr_1fr]">
+        <div className="rounded-xl border bg-white p-4">
+          <div className="mb-3 flex items-center justify-between"><p className="font-bold text-[#0a2348]">Website Statistics</p><button className="rounded border px-3 py-1 text-xs">This Month</button></div>
+          <div className="h-52 rounded bg-[linear-gradient(180deg,#eff4fc,#fff)] p-4">
+            <div className="flex h-full items-end gap-2">
+              {[45, 60, 50, 70, 65, 80, 90, 75, 85, 100].map((v, i) => <div key={i} className="w-full rounded-t bg-[#1f5fab]" style={{ height: `${v}%` }} />)}
+            </div>
+          </div>
+        </div>
+        <div className="space-y-4">
+          <div className="rounded-xl border bg-white p-4">
+            <p className="mb-3 font-bold text-[#0a2348]">Quick Actions</p>
+            <div className="space-y-2 text-xs">
+              <button className="flex w-full items-center gap-2 rounded bg-[#1f5fab] px-3 py-2 text-white"><FiFileText />Add News</button>
+              <button className="flex w-full items-center gap-2 rounded bg-[#11a36b] px-3 py-2 text-white"><HiOutlineUsers />Add Player</button>
+              <button className="flex w-full items-center gap-2 rounded bg-[#ff7a00] px-3 py-2 text-white"><FiCalendar />Add Fixture</button>
+              <button className="flex w-full items-center gap-2 rounded bg-[#6b7280] px-3 py-2 text-white"><FiImage />Upload Gallery</button>
+            </div>
+          </div>
+          <div className="rounded-xl border bg-white p-4">
+            <p className="mb-2 font-bold text-[#0a2348]">Visitors by Country</p>
+            <div className="mx-auto h-32 w-32 rounded-full border-[18px] border-[#1f5fab] border-r-[#ff7a00] border-b-[#6b3df4] border-l-[#27b07d]" />
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 rounded-xl border bg-white p-4">
+        <p className="mb-3 font-bold text-[#0a2348]">Recent Activities</p>
+        <div className="space-y-2 text-sm text-slate-600">
+          <p className="flex items-center gap-2"><FiActivity />New post published: National Championship 2024</p>
+          <p className="flex items-center gap-2"><FiActivity />Player profile updated: James Anderson</p>
+          <p className="flex items-center gap-2"><FiActivity />Fixture result updated: Warriors FC vs Titans HC</p>
+          <p className="flex items-center gap-2"><FiActivity />President message updated</p>
+        </div>
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminNewsPage() {
+  const qc = useQueryClient();
+  const { data: news = [] } = useQuery({ queryKey: ["admin-news"], queryFn: getAllNews });
+  const [editing, setEditing] = useState<News | null>(null);
+  const form = useForm<Partial<News>>({ defaultValues: { title: "", summary: "", category: "General", author: "HFN Media", content: "", status: "draft", featured: false } });
+
+  useEffect(() => {
+    if (!editing) return;
+    form.reset(editing);
+  }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createNews,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-news"] });
+      notifySuccess("News");
+    },
+    onError: handleMutationError("News", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<News> }) => updateNews(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-news"] });
+      notifySuccess("News", "updated");
+    },
+    onError: handleMutationError("News", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteNews,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-news"] });
+      notifySuccess("News", "deleted");
+    },
+    onError: handleMutationError("News", "delete"),
+  });
+
+  return (
+    <AdminLayout>
+      <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
+      <div className="rounded-xl border bg-white p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h1 className="text-lg font-bold text-[#0a2348]">News</h1>
+        <button className="rounded bg-[#1f5fab] px-3 py-2 text-xs font-bold text-white">Add News</button>
+      </div>
+      <div className="overflow-hidden rounded border">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-[#f3f6fb]">
+            <tr><th className="p-2">Title</th><th className="p-2">Category</th><th className="p-2">Status</th><th className="p-2">Action</th></tr>
+          </thead>
+          <tbody>
+            {news.map((item) => (
+              <tr key={item.id} className="border-t">
+                <td className="p-2">{item.title}</td><td className="p-2">{item.category}</td><td className="p-2">{item.status}</td>
+                <td className="p-2"><button className="mr-2 text-[#1f5fab]" onClick={() => setEditing(item)}>Edit</button><button className="text-red-600" onClick={() => void deleteMutation.mutateAsync(item.id)}>Delete</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      </div>
+      <form
+        className="grid gap-3 rounded-xl border bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          const payload: Partial<News> = {
+            ...values,
+            slug: values.slug || toSlug(values.title ?? ""),
+            published_at: values.status === "published" ? new Date().toISOString() : null,
+          };
+          if (editing) {
+            await updateMutation.mutateAsync({ id: editing.id, payload });
+          } else {
+            await createMutation.mutateAsync(payload);
+          }
+          setEditing(null);
+          form.reset({ title: "", summary: "", category: "General", author: "HFN Media", content: "", status: "draft", featured: false });
+        })}
+      >
+        <input className="rounded border p-2" placeholder="Title" {...form.register("title")} />
+        <input className="rounded border p-2" placeholder="Category" {...form.register("category")} />
+        <textarea className="rounded border p-2" placeholder="Summary" {...form.register("summary")} />
+        <textarea className="rounded border p-2" placeholder="Content" rows={6} {...form.register("content")} />
+        <div className="grid gap-2 md:grid-cols-3">
+          <input className="rounded border p-2" placeholder="Author" {...form.register("author")} />
+          <select className="rounded border p-2" {...form.register("status")}>
+            <option value="draft">Draft</option>
+            <option value="published">Published</option>
+            <option value="archived">Archived</option>
+          </select>
+          <label className="flex items-center gap-2 rounded border p-2"><input type="checkbox" {...form.register("featured")} /> Featured</label>
+        </div>
+        <button className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editing ? "Update" : "Create"}</button>
+      </form>
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminPlayersPage() {
+  const qc = useQueryClient();
+  const { data: players = [] } = useQuery({ queryKey: ["players"], queryFn: getPlayers });
+  const [editing, setEditing] = useState<Player | null>(null);
+  const [selectedPlayerPhoto, setSelectedPlayerPhoto] = useState<string | null>(null);
+  const form = useForm<Partial<Player>>({ defaultValues: { full_name: "", position: "", club: "", state: "", nationality: "Nigeria", status: "published", featured: false } });
+
+  useEffect(() => {
+    if (editing) {
+      form.reset(editing);
+      setSelectedPlayerPhoto(editing.profile_photo_url ?? null);
+    }
+  }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createPlayer,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["players"] });
+      notifySuccess("Player");
+    },
+    onError: handleMutationError("Player", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Player> }) => updatePlayer(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["players"] });
+      notifySuccess("Player", "updated");
+    },
+    onError: handleMutationError("Player", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deletePlayer,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["players"] });
+      notifySuccess("Player", "deleted");
+    },
+    onError: handleMutationError("Player", "delete"),
+  });
+
+  const resetForm = () => {
+    setEditing(null);
+    setSelectedPlayerPhoto(null);
+    form.reset({ full_name: "", position: "", club: "", state: "", nationality: "Nigeria", status: "published", featured: false });
+  };
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Player Management</h1>
+      <form className="mt-4 grid gap-3 rounded-xl bg-white p-4" onSubmit={form.handleSubmit(async (values) => {
+        const payload: Partial<Player> = {
+          ...values,
+          slug: values.slug || toSlug(values.full_name ?? ""),
+          profile_photo_url: selectedPlayerPhoto ?? values.profile_photo_url ?? null,
+        };
+        if (editing) await updateMutation.mutateAsync({ id: editing.id, payload });
+        else await createMutation.mutateAsync(payload);
+        resetForm();
+      })}>
+        <input className="rounded border p-2" placeholder="Full Name" {...form.register("full_name")} />
+        <div className="grid gap-2 md:grid-cols-3">
+          <input className="rounded border p-2" placeholder="Position" {...form.register("position")} />
+          <input className="rounded border p-2" placeholder="Club" {...form.register("club")} />
+          <input className="rounded border p-2" placeholder="State" {...form.register("state")} />
+        </div>
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Player Photo</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file, 640)
+                .then((compressed) => setSelectedPlayerPhoto(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process player photo.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Choose a profile photo from your device.</p>
+        </div>
+        {selectedPlayerPhoto ? (
+          <img src={selectedPlayerPhoto} alt="Player preview" className="h-32 w-32 rounded-full border object-cover object-[center_20%]" />
+        ) : null}
+        <textarea className="rounded border p-2" placeholder="Biography" {...form.register("biography")} />
+        <button className="rounded bg-navy px-4 py-2 text-white">{editing ? "Update Player" : "Create Player"}</button>
+        {editing ? (
+          <button type="button" className="rounded border px-4 py-2 text-sm" onClick={resetForm}>
+            Cancel Edit
+          </button>
+        ) : null}
+      </form>
+      <div className="mt-6 grid gap-3 md:grid-cols-2">
+        {players.map((item) => (
+          <article key={item.id} className="rounded-xl bg-white p-4">
+            <div className="flex items-start gap-3">
+              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-slate-200">
+                {item.profile_photo_url ? (
+                  <img src={item.profile_photo_url} alt={item.full_name} className="h-full w-full object-cover object-top" />
+                ) : null}
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold">{item.full_name}</h3>
+                <p className="text-sm">{item.position} · {item.club}</p>
+              </div>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(item)}>Edit</button>
+              <button type="button" className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(item.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminTeamsPage() {
+  const qc = useQueryClient();
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const [editing, setEditing] = useState<Team | null>(null);
+  const form = useForm<Partial<Team>>({ defaultValues: { name: "", coach: "", state: "", status: "published", featured: false } });
+  useEffect(() => { if (editing) form.reset(editing); }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createTeam,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["teams"] });
+      notifySuccess("Team");
+    },
+    onError: handleMutationError("Team", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Team> }) => updateTeam(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["teams"] });
+      notifySuccess("Team", "updated");
+    },
+    onError: handleMutationError("Team", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteTeam,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["teams"] });
+      notifySuccess("Team", "deleted");
+    },
+    onError: handleMutationError("Team", "delete"),
+  });
+  const seedTeamsMutation = useMutation({
+    mutationFn: seedSampleTeams,
+    onSuccess: (result) => {
+      void qc.invalidateQueries({ queryKey: ["teams"] });
+      if (result.created > 0) {
+        showToast({ type: "success", message: `${result.created} sample team${result.created === 1 ? "" : "s"} added.` });
+      } else {
+        showToast({ type: "info", message: "Sample teams already exist." });
+      }
+    },
+    onError: handleMutationError("Sample teams", "save"),
+  });
+
+  return (
+    <AdminLayout>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-navy">Team Management</h1>
+        <button
+          type="button"
+          disabled={seedTeamsMutation.isPending}
+          onClick={() => void seedTeamsMutation.mutateAsync()}
+          className="rounded bg-[#11a36b] px-4 py-2 text-sm font-bold text-white disabled:opacity-70"
+        >
+          {seedTeamsMutation.isPending ? "Seeding..." : "Seed Sample Teams"}
+        </button>
+      </div>
+      <form className="mt-4 grid gap-3 rounded-xl bg-white p-4" onSubmit={form.handleSubmit(async (values) => {
+        const payload = { ...values, slug: values.slug || toSlug(values.name ?? "") };
+        if (editing) await updateMutation.mutateAsync({ id: editing.id, payload }); else await createMutation.mutateAsync(payload);
+        setEditing(null);
+        form.reset({ name: "", coach: "", state: "", status: "published", featured: false });
+      })}>
+        <input className="rounded border p-2" placeholder="Team Name" {...form.register("name")} />
+        <div className="grid gap-2 md:grid-cols-3">
+          <input className="rounded border p-2" placeholder="Coach" {...form.register("coach")} />
+          <input className="rounded border p-2" placeholder="Assistant Coach" {...form.register("assistant_coach")} />
+          <input className="rounded border p-2" placeholder="State" {...form.register("state")} />
+        </div>
+        <textarea className="rounded border p-2" placeholder="Description" {...form.register("description")} />
+        <button className="rounded bg-navy px-4 py-2 text-white">{editing ? "Update Team" : "Create Team"}</button>
+      </form>
+      <div className="mt-6 grid gap-3 md:grid-cols-2">
+        {teams.map((item) => (
+          <article key={item.id} className="rounded-xl bg-white p-4">
+            <h3 className="font-semibold">{item.name}</h3>
+            <p className="text-sm">{item.coach}</p>
+            <div className="mt-2 flex gap-2">
+              <button className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(item)}>Edit</button>
+              <button className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(item.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminFixturesPage() {
+  const qc = useQueryClient();
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  const { data: teams = [] } = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const [editing, setEditing] = useState<Fixture | null>(null);
+  const form = useForm<Partial<Fixture>>({
+    defaultValues: { competition: "", venue: "", kickoff_at: new Date().toISOString().slice(0, 16), match_status: "upcoming", home_score: 0, away_score: 0 },
+  });
+  useEffect(() => { if (editing) form.reset({ ...editing, kickoff_at: editing.kickoff_at.slice(0, 16) }); }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createFixture,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["fixtures"] });
+      notifySuccess("Fixture");
+    },
+    onError: handleMutationError("Fixture", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Fixture> }) => updateFixture(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["fixtures"] });
+      notifySuccess("Fixture", "updated");
+    },
+    onError: handleMutationError("Fixture", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteFixture,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["fixtures"] });
+      notifySuccess("Fixture", "deleted");
+    },
+    onError: handleMutationError("Fixture", "delete"),
+  });
+  const seedTeamsMutation = useMutation({
+    mutationFn: seedSampleTeams,
+    onSuccess: (result) => {
+      void qc.invalidateQueries({ queryKey: ["teams"] });
+      if (result.created > 0) {
+        showToast({ type: "success", message: `${result.created} sample team${result.created === 1 ? "" : "s"} added.` });
+      } else {
+        showToast({ type: "info", message: "Sample teams already exist." });
+      }
+    },
+    onError: handleMutationError("Sample teams", "save"),
+  });
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Fixture Management</h1>
+      {teams.length === 0 ? (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <p>No teams found. Create at least two teams in <Link to="/admin/teams" className="font-semibold underline">Admin &gt; Teams</Link> before creating or updating fixtures.</p>
+          <button
+            type="button"
+            disabled={seedTeamsMutation.isPending}
+            onClick={() => void seedTeamsMutation.mutateAsync()}
+            className="mt-2 rounded bg-[#11a36b] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-70"
+          >
+            {seedTeamsMutation.isPending ? "Seeding..." : "Seed Sample Teams"}
+          </button>
+        </div>
+      ) : null}
+      <form className="mt-4 grid gap-3 rounded-xl bg-white p-4" onSubmit={form.handleSubmit(async (values) => {
+        const homeTeamId = values.home_team_id || editing?.home_team_id || "";
+        const awayTeamId = values.away_team_id || editing?.away_team_id || "";
+        const payload: Partial<Fixture> = {
+          ...values,
+          home_team_id: homeTeamId,
+          away_team_id: awayTeamId,
+          slug: values.slug || editing?.slug || toSlug(`${values.competition}-${values.kickoff_at}`),
+          status: values.status || editing?.status || "published",
+          kickoff_at: values.kickoff_at ? new Date(values.kickoff_at).toISOString() : new Date().toISOString(),
+          home_score: Number(values.home_score ?? 0),
+          away_score: Number(values.away_score ?? 0),
+        };
+        if (editing) await updateMutation.mutateAsync({ id: editing.id, payload }); else await createMutation.mutateAsync(payload);
+        setEditing(null);
+        form.reset({ competition: "", venue: "", kickoff_at: new Date().toISOString().slice(0, 16), match_status: "upcoming", home_score: 0, away_score: 0 });
+      })}>
+        <input className="rounded border p-2" placeholder="Competition" {...form.register("competition", { required: true })} />
+        <div className="grid gap-2 md:grid-cols-3">
+          <select className="rounded border p-2" {...form.register("home_team_id", { required: true })} defaultValue="">
+            <option value="" disabled>Home Team</option>
+            {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select>
+          <select className="rounded border p-2" {...form.register("away_team_id", { required: true })} defaultValue="">
+            <option value="" disabled>Away Team</option>
+            {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select>
+          <input className="rounded border p-2" type="datetime-local" {...form.register("kickoff_at")} />
+        </div>
+        <div className="grid gap-2 md:grid-cols-4">
+          <input className="rounded border p-2" placeholder="Venue" {...form.register("venue")} />
+          <select className="rounded border p-2" {...form.register("match_status")}>
+            <option value="upcoming">Upcoming</option><option value="live">Live</option><option value="finished">Finished</option><option value="postponed">Postponed</option><option value="cancelled">Cancelled</option>
+          </select>
+          <input className="rounded border p-2" type="number" placeholder="Home Score" {...form.register("home_score")} />
+          <input className="rounded border p-2" type="number" placeholder="Away Score" {...form.register("away_score")} />
+        </div>
+        <button className="rounded bg-navy px-4 py-2 text-white">{editing ? "Update Fixture" : "Create Fixture"}</button>
+      </form>
+      <div className="mt-6 space-y-3">
+        {fixtures.length === 0 ? (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">No fixtures yet. Create your first fixture above.</p>
+        ) : fixtures.map((item) => (
+          <article key={item.id} className="rounded-xl bg-white p-4">
+            <h3 className="font-semibold">{item.competition}</h3>
+            <p className="text-sm">{new Date(item.kickoff_at).toLocaleString()} · {item.match_status} · {item.home_score}:{item.away_score}</p>
+            <div className="mt-2 flex gap-2">
+              <button className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(item)}>Edit</button>
+              <button className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(item.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminBoardMembersPage() {
+  const qc = useQueryClient();
+  const { data: members = [] } = useQuery({ queryKey: ["admin-board-members"], queryFn: getAllBoardMembers });
+  const [editing, setEditing] = useState<BoardMember | null>(null);
+  const [selectedMemberPhoto, setSelectedMemberPhoto] = useState<string | null>(null);
+  const form = useForm<Partial<BoardMember>>({
+    defaultValues: {
+      full_name: "",
+      position: "",
+      bio: "",
+      photo_url: "",
+      sort_order: 0,
+      status: "published",
+      featured: false,
+    },
+  });
+
+  useEffect(() => {
+    if (editing) {
+      form.reset(editing);
+      setSelectedMemberPhoto(editing.photo_url ?? null);
+    }
+  }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createBoardMember,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-board-members"] });
+      notifySuccess("Board member");
+    },
+    onError: handleMutationError("Board member", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<BoardMember> }) => updateBoardMember(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-board-members"] });
+      notifySuccess("Board member", "updated");
+    },
+    onError: handleMutationError("Board member", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteBoardMember,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-board-members"] });
+      notifySuccess("Board member", "deleted");
+    },
+    onError: handleMutationError("Board member", "delete"),
+  });
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Board Members Management</h1>
+      <form
+        className="mt-4 grid gap-3 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          const payload: Partial<BoardMember> = {
+            ...values,
+            slug: values.slug || toSlug(values.full_name ?? ""),
+            sort_order: Number(values.sort_order ?? 0),
+            photo_url: selectedMemberPhoto ?? values.photo_url ?? null,
+          };
+          if (editing) {
+            await updateMutation.mutateAsync({ id: editing.id, payload });
+          } else {
+            await createMutation.mutateAsync(payload);
+          }
+          setEditing(null);
+          setSelectedMemberPhoto(null);
+          form.reset({ full_name: "", position: "", bio: "", photo_url: "", sort_order: 0, status: "published", featured: false });
+        })}
+      >
+        <input className="rounded border p-2" placeholder="Full Name" {...form.register("full_name")} />
+        <div className="grid gap-2 md:grid-cols-2">
+          <input className="rounded border p-2" placeholder="Position" {...form.register("position")} />
+          <input className="rounded border p-2" type="number" placeholder="Sort Order" {...form.register("sort_order")} />
+        </div>
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Profile Picture</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                setSelectedMemberPhoto(typeof reader.result === "string" ? reader.result : null);
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Choose a profile photo from your device.</p>
+        </div>
+        {selectedMemberPhoto ? (
+          <img src={selectedMemberPhoto} alt="Profile preview" className="h-32 w-32 rounded-full border object-cover" />
+        ) : null}
+        <textarea className="rounded border p-2" rows={4} placeholder="Biography" {...form.register("bio")} />
+        <button className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editing ? "Update Member" : "Create Member"}</button>
+      </form>
+
+      <div className="mt-6 grid gap-3 md:grid-cols-2">
+        {members.map((member) => (
+          <article key={member.id} className="rounded-xl bg-white p-4">
+            <div className="flex items-start gap-3">
+              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-slate-200">
+                {member.photo_url ? (
+                  <img src={member.photo_url} alt={member.full_name} className="h-full w-full object-cover" />
+                ) : null}
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold">{member.full_name}</h3>
+                <p className="text-sm">{member.position}</p>
+                <p className="mt-1 text-xs text-slate-500">Order: {member.sort_order}</p>
+              </div>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(member)}>Edit</button>
+              <button type="button" className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(member.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminSponsorsPage() {
+  const qc = useQueryClient();
+  const { data: sponsors = [] } = useQuery({ queryKey: ["admin-sponsors"], queryFn: getAllSponsors });
+  const [editing, setEditing] = useState<Sponsor | null>(null);
+  const [selectedLogo, setSelectedLogo] = useState<string | null>(null);
+  const form = useForm<Partial<Sponsor>>({
+    defaultValues: {
+      title: "",
+      summary: "",
+      status: "published",
+      featured: false,
+    },
+  });
+
+  useEffect(() => {
+    if (editing) {
+      form.reset(editing);
+      setSelectedLogo(editing.featured_image_url ?? null);
+    }
+  }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createSponsor,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-sponsors"] });
+      void qc.invalidateQueries({ queryKey: ["sponsors"] });
+      notifySuccess("Sponsor");
+    },
+    onError: handleMutationError("Sponsor", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Sponsor> }) => updateSponsor(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-sponsors"] });
+      void qc.invalidateQueries({ queryKey: ["sponsors"] });
+      notifySuccess("Sponsor", "updated");
+    },
+    onError: handleMutationError("Sponsor", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteSponsor,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-sponsors"] });
+      void qc.invalidateQueries({ queryKey: ["sponsors"] });
+      notifySuccess("Sponsor", "deleted");
+    },
+    onError: handleMutationError("Sponsor", "delete"),
+  });
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Sponsors Management</h1>
+      <p className="mt-1 text-sm text-slate-600">Upload sponsor logos to display on the homepage Sponsors &amp; Partners section.</p>
+      <form
+        className="mt-4 grid gap-3 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          const payload: Partial<Sponsor> = {
+            title: values.title?.trim(),
+            summary: values.summary?.trim() || "",
+            featured_image_url: selectedLogo ?? values.featured_image_url ?? null,
+            status: values.status ?? "published",
+            featured: values.featured ?? false,
+          };
+          if (editing) {
+            await updateMutation.mutateAsync({ id: editing.id, payload });
+          } else {
+            await createMutation.mutateAsync(payload);
+          }
+          setEditing(null);
+          setSelectedLogo(null);
+          form.reset({ title: "", summary: "", status: "published", featured: false });
+        })}
+      >
+        <input className="rounded border p-2" placeholder="Sponsor Name" {...form.register("title", { required: true })} />
+        <input className="rounded border p-2" placeholder="Website URL (optional)" {...form.register("summary")} />
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Sponsor Logo</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file, 512)
+                .then((compressed) => setSelectedLogo(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process logo image.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Choose a logo image from your device. Recommended: transparent PNG on white background.</p>
+        </div>
+        {selectedLogo ? (
+          <img src={selectedLogo} alt="Logo preview" className="h-20 w-auto max-w-full rounded border bg-[#f8fafc] p-2 object-contain" />
+        ) : null}
+        <button className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editing ? "Update Sponsor" : "Add Sponsor"}</button>
+      </form>
+
+      <div className="mt-6 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        {sponsors.map((sponsor) => (
+          <article key={sponsor.id} className="rounded-xl bg-white p-4">
+            <div className="flex h-24 items-center justify-center rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-3">
+              {sponsor.featured_image_url ? (
+                <img src={sponsor.featured_image_url} alt={sponsor.title} className="max-h-full max-w-full object-contain" />
+              ) : (
+                <span className="text-sm font-semibold text-[#0a2a58]">{sponsor.title}</span>
+              )}
+            </div>
+            <h3 className="mt-2 font-semibold">{sponsor.title}</h3>
+            {sponsor.summary ? <p className="text-xs text-slate-500 truncate">{sponsor.summary}</p> : null}
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(sponsor)}>Edit</button>
+              <button type="button" className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(sponsor.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminGalleryPage() {
+  const qc = useQueryClient();
+  const { data: galleries = [] } = useQuery({ queryKey: ["admin-galleries"], queryFn: getAllGalleries });
+  const [editing, setEditing] = useState<Gallery | null>(null);
+  const [coverImage, setCoverImage] = useState<string | null>(null);
+  const [extraImages, setExtraImages] = useState<string[]>([]);
+  const form = useForm<Partial<Gallery>>({
+    defaultValues: {
+      title: "",
+      summary: "",
+      category: "bento-large",
+      status: "published",
+      featured: true,
+      published_at: new Date().toISOString().slice(0, 10),
+    },
+  });
+
+  useEffect(() => {
+    if (editing) {
+      form.reset({
+        ...editing,
+        published_at: editing.published_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+      });
+      setCoverImage(editing.featured_image_url ?? null);
+      setExtraImages(parseGalleryImages(editing.content));
+    }
+  }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createGallery,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-galleries"] });
+      void qc.invalidateQueries({ queryKey: ["galleries"] });
+      void qc.invalidateQueries({ queryKey: ["featured-galleries"] });
+      notifySuccess("Gallery");
+    },
+    onError: handleMutationError("Gallery", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Gallery> }) => updateGallery(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-galleries"] });
+      void qc.invalidateQueries({ queryKey: ["galleries"] });
+      void qc.invalidateQueries({ queryKey: ["featured-galleries"] });
+      notifySuccess("Gallery", "updated");
+    },
+    onError: handleMutationError("Gallery", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteGallery,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-galleries"] });
+      void qc.invalidateQueries({ queryKey: ["galleries"] });
+      void qc.invalidateQueries({ queryKey: ["featured-galleries"] });
+      notifySuccess("Gallery", "deleted");
+    },
+    onError: handleMutationError("Gallery", "delete"),
+  });
+
+  const resetForm = () => {
+    setEditing(null);
+    setCoverImage(null);
+    setExtraImages([]);
+    form.reset({
+      title: "",
+      summary: "",
+      category: "bento-large",
+      status: "published",
+      featured: true,
+      published_at: new Date().toISOString().slice(0, 10),
+    });
+  };
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Gallery Management</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        Upload gallery items for the homepage mosaic. Use layout slots to control tile size (large left, small middle, tall right).
+      </p>
+      <form
+        className="mt-4 grid gap-3 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          if (!coverImage) {
+            showToast({ type: "error", message: "Cover image is required." });
+            return;
+          }
+          const payload: Partial<Gallery> = {
+            title: values.title?.trim(),
+            summary: values.summary?.trim() || "",
+            category: values.category || "bento-large",
+            featured_image_url: coverImage,
+            content: JSON.stringify(extraImages),
+            status: values.status ?? "published",
+            featured: values.featured ?? true,
+            published_at: values.published_at ? new Date(values.published_at).toISOString() : new Date().toISOString(),
+          };
+          if (editing) {
+            await updateMutation.mutateAsync({ id: editing.id, payload });
+          } else {
+            await createMutation.mutateAsync(payload);
+          }
+          resetForm();
+        })}
+      >
+        <input className="rounded border p-2" placeholder="Gallery Title" {...form.register("title", { required: true })} />
+        <input className="rounded border p-2" placeholder="Caption (e.g. Medal ceremony | Lagos 2026)" {...form.register("summary")} />
+        <div className="grid gap-2 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Event Date</label>
+            <input className="w-full rounded border p-2" type="date" {...form.register("published_at")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Homepage Tile Layout</label>
+            <select className="w-full rounded border p-2" {...form.register("category")}>
+              <option value="bento-large">Large (left)</option>
+              <option value="bento-small-top">Small top (middle)</option>
+              <option value="bento-small-bottom">Small bottom (middle)</option>
+              <option value="bento-tall">Tall (right)</option>
+            </select>
+          </div>
+        </div>
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Cover Image</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file, 900)
+                .then((compressed) => setCoverImage(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process image.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+        </div>
+        {coverImage ? <img src={coverImage} alt="Cover preview" className="h-40 w-full max-w-sm rounded border object-cover" /> : null}
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Additional Gallery Images (optional)</label>
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (!files.length) return;
+              void Promise.all(files.map((file) => compressImageFile(file, 900)))
+                .then((compressed) => setExtraImages((prev) => [...prev, ...compressed]))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process images.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">These images appear on the full gallery page when users click View Gallery.</p>
+        </div>
+        {extraImages.length ? (
+          <div className="grid grid-cols-3 gap-2 md:grid-cols-4">
+            {extraImages.map((image, index) => (
+              <div key={`extra-${index}`} className="relative">
+                <img src={image} alt={`Extra ${index + 1}`} className="h-20 w-full rounded border object-cover" />
+                <button
+                  type="button"
+                  className="absolute right-1 top-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                  onClick={() => setExtraImages((prev) => prev.filter((_, idx) => idx !== index))}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" {...form.register("featured")} />
+          Show on homepage gallery mosaic
+        </label>
+        <button className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editing ? "Update Gallery" : "Add Gallery"}</button>
+        {editing ? (
+          <button type="button" className="rounded border px-4 py-2 text-sm" onClick={resetForm}>
+            Cancel Edit
+          </button>
+        ) : null}
+      </form>
+
+      <div className="mt-6 grid gap-3 md:grid-cols-2">
+        {galleries.map((gallery) => (
+          <article key={gallery.id} className="rounded-xl bg-white p-4">
+            <div className="h-36 overflow-hidden rounded-lg border">
+              {gallery.featured_image_url ? (
+                <img src={gallery.featured_image_url} alt={gallery.title} className="h-full w-full object-cover" />
+              ) : (
+                <div className="h-full bg-slate-200" />
+              )}
+            </div>
+            <h3 className="mt-2 font-semibold">{gallery.title}</h3>
+            <p className="text-xs text-slate-500">{gallery.summary || "No caption"}</p>
+            <p className="text-[11px] text-slate-400">Layout: {gallery.category}</p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(gallery)}>Edit</button>
+              <button type="button" className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(gallery.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminEventsPage() {
+  const qc = useQueryClient();
+  const { data: events = [] } = useQuery({ queryKey: ["admin-events"], queryFn: getAllEvents });
+  const [editing, setEditing] = useState<FederationEvent | null>(null);
+  const [posterImage, setPosterImage] = useState<string | null>(null);
+  const form = useForm<Partial<FederationEvent>>({
+    defaultValues: {
+      title: "",
+      summary: "",
+      content: "",
+      category: "EVENT",
+      venue: "",
+      organizer: "",
+      registration_url: "",
+      status: "published",
+      featured: true,
+      published_at: new Date().toISOString().slice(0, 16),
+      event_end_at: "",
+    },
+  });
+
+  useEffect(() => {
+    if (editing) {
+      form.reset({
+        ...editing,
+        published_at: editing.published_at?.slice(0, 16) ?? new Date().toISOString().slice(0, 16),
+        event_end_at: editing.event_end_at?.slice(0, 16) ?? "",
+      });
+      setPosterImage(editing.featured_image_url ?? null);
+    }
+  }, [editing, form]);
+
+  const createMutation = useMutation({
+    mutationFn: createEvent,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-events"] });
+      void qc.invalidateQueries({ queryKey: ["events"] });
+      void qc.invalidateQueries({ queryKey: ["upcoming-events"] });
+      notifySuccess("Event");
+    },
+    onError: handleMutationError("Event", "save"),
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<FederationEvent> }) => updateEvent(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-events"] });
+      void qc.invalidateQueries({ queryKey: ["events"] });
+      void qc.invalidateQueries({ queryKey: ["upcoming-events"] });
+      notifySuccess("Event", "updated");
+    },
+    onError: handleMutationError("Event", "update"),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteEvent,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-events"] });
+      void qc.invalidateQueries({ queryKey: ["events"] });
+      void qc.invalidateQueries({ queryKey: ["upcoming-events"] });
+      notifySuccess("Event", "deleted");
+    },
+    onError: handleMutationError("Event", "delete"),
+  });
+
+  const resetForm = () => {
+    setEditing(null);
+    setPosterImage(null);
+    form.reset({
+      title: "",
+      summary: "",
+      content: "",
+      category: "EVENT",
+      venue: "",
+      organizer: "",
+      registration_url: "",
+      status: "published",
+      featured: true,
+      published_at: new Date().toISOString().slice(0, 16),
+      event_end_at: "",
+    });
+  };
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Events Management</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        Manage federation events separately from match fixtures. Upload a poster, set organizer details, registration link, and countdown dates.
+      </p>
+      <form
+        className="mt-4 grid gap-3 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          if (!posterImage) {
+            showToast({ type: "error", message: "Event poster is required." });
+            return;
+          }
+          const payload: Partial<FederationEvent> = {
+            title: values.title?.trim(),
+            summary: values.summary?.trim() || values.venue?.trim() || "",
+            content: values.content?.trim() || "",
+            category: values.category || "EVENT",
+            featured_image_url: posterImage,
+            venue: values.venue?.trim() || null,
+            organizer: values.organizer?.trim() || null,
+            registration_url: values.registration_url?.trim() || null,
+            status: values.status ?? "published",
+            featured: values.featured ?? true,
+            published_at: values.published_at ? new Date(values.published_at).toISOString() : new Date().toISOString(),
+            event_end_at: values.event_end_at ? new Date(values.event_end_at).toISOString() : null,
+          };
+          if (editing) {
+            await updateMutation.mutateAsync({ id: editing.id, payload });
+          } else {
+            await createMutation.mutateAsync(payload);
+          }
+          resetForm();
+        })}
+      >
+        <input className="rounded border p-2" placeholder="Event Title" {...form.register("title", { required: true })} />
+        <div className="grid gap-2 md:grid-cols-2">
+          <input className="rounded border p-2" placeholder="Venue" {...form.register("venue")} />
+          <input className="rounded border p-2" placeholder="Organizer" {...form.register("organizer")} />
+        </div>
+        <input className="rounded border p-2" placeholder="Registration URL (https://...)" {...form.register("registration_url")} />
+        <input className="rounded border p-2" placeholder="Short tagline (optional)" {...form.register("summary")} />
+        <textarea className="min-h-28 rounded border p-2" placeholder="Event description" {...form.register("content")} />
+        <div className="grid gap-2 md:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Category</label>
+            <select className="w-full rounded border p-2" {...form.register("category")}>
+              <option value="EVENT">Event</option>
+              <option value="COMPETITION">Competition</option>
+              <option value="WORKSHOP">Workshop</option>
+              <option value="TOURNAMENT">Tournament</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Start Date &amp; Time</label>
+            <input className="w-full rounded border p-2" type="datetime-local" {...form.register("published_at", { required: true })} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">End Date &amp; Time (optional)</label>
+            <input className="w-full rounded border p-2" type="datetime-local" {...form.register("event_end_at")} />
+          </div>
+        </div>
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Event Poster</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file, 900)
+                .then((compressed) => setPosterImage(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process poster image.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Upload a promotional poster for the event listing and detail page.</p>
+        </div>
+        {posterImage ? (
+          <img src={posterImage} alt="Poster preview" className="h-40 w-auto max-w-full rounded border object-cover" />
+        ) : null}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" {...form.register("featured")} />
+          Feature on homepage upcoming events
+        </label>
+        <button className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editing ? "Update Event" : "Add Event"}</button>
+        {editing ? (
+          <button type="button" className="rounded border px-4 py-2 text-sm" onClick={resetForm}>
+            Cancel Edit
+          </button>
+        ) : null}
+      </form>
+
+      <div className="mt-6 grid gap-3 md:grid-cols-2">
+        {events.map((event) => (
+          <article key={event.id} className="rounded-xl bg-white p-4">
+            <div className="h-36 overflow-hidden rounded-lg border">
+              {event.featured_image_url ? (
+                <img src={event.featured_image_url} alt={event.title} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full items-center justify-center bg-slate-200 text-xs text-slate-500">No poster</div>
+              )}
+            </div>
+            <h3 className="mt-2 font-semibold">{event.title}</h3>
+            <p className="text-xs text-slate-500">{event.venue || "No venue"}</p>
+            <p className="text-[11px] text-slate-400">
+              {event.published_at ? new Date(event.published_at).toLocaleString() : "No start date"}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(event)}>Edit</button>
+              <button type="button" className="rounded bg-red-600 px-3 py-1 text-sm text-white" onClick={() => void deleteMutation.mutateAsync(event.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </AdminLayout>
+  );
+}
+
+function AdminPresidentPage() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["president"], queryFn: getPresidentMessage });
+  const [selectedPresidentPhoto, setSelectedPresidentPhoto] = useState<string | null>(null);
+  const form = useForm<Partial<PresidentMessage>>({
+    defaultValues: { president_name: "", position: "", message: "", button_text: "Read More", button_link: "/president-message", status: "published", featured: true, slug: "president-message" },
+  });
+  useEffect(() => {
+    if (data) {
+      form.reset(data);
+      setSelectedPresidentPhoto(data.photo_url ?? null);
+    }
+  }, [data, form]);
+  const mutation = useMutation({
+    mutationFn: upsertPresidentMessage,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["president"] });
+      notifySuccess("President message");
+    },
+    onError: handleMutationError("President message", "save"),
+  });
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">President Message</h1>
+      <form className="mt-4 grid gap-3 rounded-xl bg-white p-4" onSubmit={form.handleSubmit(async (values) => {
+        await mutation.mutateAsync({
+          president_name: values.president_name,
+          position: values.position,
+          message: values.message,
+          button_text: values.button_text,
+          button_link: values.button_link,
+          status: values.status,
+          featured: values.featured,
+          slug: values.slug || "president-message",
+          photo_url: selectedPresidentPhoto ?? values.photo_url ?? null,
+        });
+      })}>
+        <input className="rounded border p-2" placeholder="President Name" {...form.register("president_name")} />
+        <input className="rounded border p-2" placeholder="Position" {...form.register("position")} />
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">President Photo</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file)
+                .then((compressed) => setSelectedPresidentPhoto(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process image.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Choose the president&apos;s photo from your device.</p>
+        </div>
+        {selectedPresidentPhoto ? (
+          <img src={selectedPresidentPhoto} alt="President preview" className="h-40 w-32 rounded border object-cover object-[center_20%]" />
+        ) : null}
+        <textarea className="rounded border p-2" placeholder="Welcome Message" rows={6} {...form.register("message")} />
+        <div className="grid gap-2 md:grid-cols-2">
+          <input className="rounded border p-2" placeholder="Button Text" {...form.register("button_text")} />
+          <input className="rounded border p-2" placeholder="Button Link (default: /president-message)" {...form.register("button_link")} />
+        </div>
+        <button className="rounded bg-navy px-4 py-2 text-white">Save Message</button>
+      </form>
+    </AdminLayout>
+  );
+}
+
+function AdminSocialMediaPage() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const form = useForm({
+    defaultValues: {
+      facebook: "",
+      twitter: "",
+      instagram: "",
+      youtube: "",
+      linkedin: "",
+    },
+  });
+
+  useEffect(() => {
+    if (!data) return;
+    form.reset({
+      facebook: socialUrlToHandle("facebook", data.facebook_url),
+      twitter: socialUrlToHandle("twitter", data.twitter_url),
+      instagram: socialUrlToHandle("instagram", data.instagram_url),
+      youtube: socialUrlToHandle("youtube", data.youtube_url),
+      linkedin: socialUrlToHandle("linkedin", data.linkedin_url),
+    });
+  }, [data, form]);
+
+  const mutation = useMutation({
+    mutationFn: upsertSettings,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      notifySuccess("Social media links");
+    },
+    onError: handleMutationError("Social media links", "save"),
+  });
+
+  const socialFields = [
+    { key: "facebook" as const, label: "Facebook", placeholder: "e.g. handballnigeria or @handballnigeria" },
+    { key: "twitter" as const, label: "X (Twitter)", placeholder: "e.g. handballnigeria or @handballnigeria" },
+    { key: "instagram" as const, label: "Instagram", placeholder: "e.g. handballnigeria or @handballnigeria" },
+    { key: "youtube" as const, label: "YouTube", placeholder: "e.g. @HandballNigeria or channel URL" },
+    { key: "linkedin" as const, label: "LinkedIn", placeholder: "e.g. handball-nigeria or company page URL" },
+  ];
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Social Media</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        Add your social media handles or full profile URLs. Handles appear as icons in the top announcement bar.
+      </p>
+      <form
+        className="mt-4 grid gap-4 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          await mutation.mutateAsync({
+            facebook_url: normalizeSocialUrl("facebook", values.facebook),
+            twitter_url: normalizeSocialUrl("twitter", values.twitter),
+            instagram_url: normalizeSocialUrl("instagram", values.instagram),
+            youtube_url: normalizeSocialUrl("youtube", values.youtube),
+            linkedin_url: normalizeSocialUrl("linkedin", values.linkedin),
+            slug: data?.slug ?? "website-settings",
+            status: data?.status ?? "published",
+            featured: data?.featured ?? true,
+          });
+        })}
+      >
+        {socialFields.map((field) => (
+          <div key={field.key}>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">{field.label}</label>
+            <input className="w-full rounded border p-2" placeholder={field.placeholder} {...form.register(field.key)} />
+          </div>
+        ))}
+        <p className="text-xs text-slate-500">Leave a field blank to hide that icon from the website header.</p>
+        <button className="rounded bg-navy px-4 py-2 text-white">Save Social Links</button>
+      </form>
+    </AdminLayout>
+  );
+}
+
+function AdminFooterPage() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const [quickLinks, setQuickLinks] = useState<FooterQuickLink[]>([
+    { label: "Home", url: "/" },
+    { label: "News", url: "/news" },
+    { label: "Fixtures", url: "/fixtures" },
+    { label: "Standings", url: "/standings" },
+  ]);
+  const form = useForm<Partial<SiteSetting>>({
+    defaultValues: {
+      footer_about_text: "",
+      footer_text: "",
+      address: "",
+      phone: "",
+      email: "",
+      slug: "website-settings",
+      status: "published",
+      featured: true,
+    },
+  });
+
+  useEffect(() => {
+    if (!data) return;
+    form.reset({
+      footer_about_text:
+        data.footer_about_text ??
+        (data.footer_text && !data.footer_text.trim().startsWith("©") ? data.footer_text : ""),
+      footer_text: data.footer_text?.trim().startsWith("©") ? data.footer_text : "",
+      address: data.address ?? "",
+      phone: data.phone ?? "",
+      email: data.email ?? "",
+      slug: data.slug ?? "website-settings",
+      status: data.status,
+      featured: data.featured,
+    });
+    setQuickLinks(parseFooterQuickLinks(data.footer_quick_links));
+  }, [data, form]);
+
+  const mutation = useMutation({
+    mutationFn: upsertSettings,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      notifySuccess("Footer content");
+    },
+    onError: handleMutationError("Footer content", "save"),
+  });
+
+  const addQuickLink = () => setQuickLinks((prev) => [...prev, { label: "", url: "" }]);
+  const updateQuickLink = (index: number, field: keyof FooterQuickLink, value: string) => {
+    setQuickLinks((prev) => prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item)));
+  };
+  const removeQuickLink = (index: number) => {
+    setQuickLinks((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Footer Content</h1>
+      <p className="mt-1 text-sm text-slate-600">Update the About Us, Quick Links, Contact, and copyright text shown in the site footer.</p>
+      <form
+        className="mt-4 grid gap-4 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          const validLinks = quickLinks.filter((link) => link.label.trim() && link.url.trim());
+          await mutation.mutateAsync({
+            footer_about_text: values.footer_about_text?.trim() || null,
+            footer_text: values.footer_text?.trim() || null,
+            footer_quick_links: JSON.stringify(validLinks.length ? validLinks : parseFooterQuickLinks(null)),
+            address: values.address?.trim() || null,
+            phone: values.phone?.trim() || null,
+            email: values.email?.trim() || null,
+            slug: values.slug || "website-settings",
+            status: values.status,
+            featured: values.featured,
+          });
+        })}
+      >
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">About Us</label>
+          <textarea className="w-full rounded border p-2" rows={4} placeholder="About the federation..." {...form.register("footer_about_text")} />
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <label className="text-xs font-semibold text-slate-600">Quick Links</label>
+            <button type="button" className="rounded bg-[#1f5fab] px-3 py-1 text-xs font-bold text-white" onClick={addQuickLink}>
+              Add Link
+            </button>
+          </div>
+          <div className="space-y-2">
+            {quickLinks.map((link, index) => (
+              <div key={`footer-link-${index}`} className="grid gap-2 md:grid-cols-[1fr_1fr_auto]">
+                <input
+                  className="rounded border p-2"
+                  placeholder="Link label"
+                  value={link.label}
+                  onChange={(e) => updateQuickLink(index, "label", e.target.value)}
+                />
+                <input
+                  className="rounded border p-2"
+                  placeholder="URL (e.g. /news or https://...)"
+                  value={link.url}
+                  onChange={(e) => updateQuickLink(index, "url", e.target.value)}
+                />
+                <button type="button" className="rounded bg-red-600 px-3 py-2 text-xs font-bold text-white" onClick={() => removeQuickLink(index)}>
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Address</label>
+            <textarea className="w-full rounded border p-2" rows={3} placeholder="Federation address" {...form.register("address")} />
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">Phone</label>
+              <input className="w-full rounded border p-2" placeholder="Phone number" {...form.register("phone")} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">Email</label>
+              <input className="w-full rounded border p-2" type="email" placeholder="Contact email" {...form.register("email")} />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Copyright Text</label>
+          <input
+            className="w-full rounded border p-2"
+            placeholder="Leave blank to use default: © YEAR Website Name. All Rights Reserved."
+            {...form.register("footer_text")}
+          />
+        </div>
+
+        <button className="rounded bg-navy px-4 py-2 text-white">Save Footer</button>
+      </form>
+    </AdminLayout>
+  );
+}
+
+function AdminSettingsPage() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const form = useForm<Partial<SiteSetting>>({
+    defaultValues: {
+      website_name: "Handball Federation",
+      primary_color: "#0B1F3A",
+      secondary_color: "#FF7A00",
+      status: "published",
+      featured: true,
+      slug: "website-settings",
+    },
+  });
+  useEffect(() => { if (data) form.reset(data); }, [data, form]);
+
+  const mutation = useMutation({
+    mutationFn: upsertSettings,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      notifySuccess("Website settings");
+    },
+    onError: handleMutationError("Website settings", "save"),
+  });
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">Website Settings</h1>
+      <form className="mt-4 grid gap-3 rounded-xl bg-white p-4" onSubmit={form.handleSubmit(async (values) => {
+        await mutation.mutateAsync({
+          website_name: values.website_name,
+          primary_color: values.primary_color,
+          secondary_color: values.secondary_color,
+          slug: values.slug || "website-settings",
+          status: values.status,
+          featured: values.featured,
+        });
+      })}>
+        <input className="rounded border p-2" placeholder="Website Name" {...form.register("website_name")} />
+        <div className="grid gap-2 md:grid-cols-2">
+          <input className="rounded border p-2" placeholder="Primary Color" {...form.register("primary_color")} />
+          <input className="rounded border p-2" placeholder="Secondary Color" {...form.register("secondary_color")} />
+        </div>
+        <p className="text-xs text-slate-500">Footer content is managed in Admin &gt; Footer.</p>
+        <button className="rounded bg-navy px-4 py-2 text-white">Save Settings</button>
+      </form>
+    </AdminLayout>
+  );
+}
+
+function AdminHomepageCmsPage() {
+  const qc = useQueryClient();
+  const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const { data: slides = [] } = useQuery({ queryKey: ["hero-slides"], queryFn: getHeroSlides });
+  const [editingSlide, setEditingSlide] = useState<HeroSlide | null>(null);
+  const [selectedSlideImage, setSelectedSlideImage] = useState<string | null>(null);
+  const [selectedLogoImage, setSelectedLogoImage] = useState<string | null>(null);
+  const [sectionOrder, setSectionOrder] = useState<string[]>([
+    "heroArea",
+    "upcomingEvents",
+    "presidentAndNews",
+    "fixturesStrip",
+    "leagueTablePanel",
+    "featuredPlayers",
+    "galleryPanel",
+  ]);
+  const [draggingSection, setDraggingSection] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState({
+    showHeroArea: true,
+    showUpcomingEvents: true,
+    showLeagueTablePanel: true,
+    showSponsorsPanel: true,
+    showFixturesStrip: true,
+    showPresidentSection: true,
+    showLatestNews: true,
+    showFeaturedPlayers: true,
+    showGalleryPanel: true,
+    showFooter: true,
+  });
+  const [blockWidths, setBlockWidths] = useState({
+    leagueTablePanel: "full",
+    sponsorsPanel: "full",
+  });
+
+  const settingsForm = useForm<Partial<SiteSetting>>({
+    defaultValues: {
+      website_name: "Handball Federation Of Nigeria",
+      announcement_text: "",
+      logo_url: "",
+      homepage_layout: JSON.stringify({
+        showHeroArea: true,
+        showUpcomingEvents: true,
+        showLeagueTablePanel: true,
+        showSponsorsPanel: true,
+        showFixturesStrip: true,
+        showPresidentSection: true,
+        showLatestNews: true,
+        showFeaturedPlayers: true,
+        showGalleryPanel: true,
+        showFooter: true,
+        blockWidths: {
+          leagueTablePanel: "full",
+          sponsorsPanel: "full",
+        },
+        sectionOrder: [
+          "heroArea",
+          "upcomingEvents",
+          "presidentAndNews",
+          "fixturesStrip",
+          "leagueTablePanel",
+          "featuredPlayers",
+          "galleryPanel",
+        ],
+      }),
+      slug: "website-settings",
+      status: "published",
+      featured: true,
+    },
+  });
+  const slideForm = useForm<Partial<HeroSlide>>({
+    defaultValues: {
+      title: "",
+      summary: "",
+      category: "Featured",
+      author: "HFN Media",
+      content: "",
+      status: "published",
+      featured: false,
+    },
+  });
+
+  useEffect(() => {
+    if (settings) {
+      settingsForm.reset(settings);
+      setSelectedLogoImage(settings.logo_url ?? null);
+      try {
+        const layout = JSON.parse(settings.homepage_layout ?? "{}") as Record<string, unknown>;
+        if (Array.isArray(layout.sectionOrder)) {
+          setSectionOrder(
+            (layout.sectionOrder as string[]).filter((key) => key !== "sponsorsPanel" && key !== "footer"),
+          );
+        }
+        setVisibility({
+          showHeroArea: typeof layout.showHeroArea === "boolean" ? layout.showHeroArea : true,
+          showUpcomingEvents: typeof layout.showUpcomingEvents === "boolean" ? layout.showUpcomingEvents : true,
+          showLeagueTablePanel: typeof layout.showLeagueTablePanel === "boolean" ? layout.showLeagueTablePanel : true,
+          showSponsorsPanel: typeof layout.showSponsorsPanel === "boolean" ? layout.showSponsorsPanel : true,
+          showFixturesStrip: typeof layout.showFixturesStrip === "boolean" ? layout.showFixturesStrip : true,
+          showPresidentSection: typeof layout.showPresidentSection === "boolean" ? layout.showPresidentSection : true,
+          showLatestNews: typeof layout.showLatestNews === "boolean" ? layout.showLatestNews : true,
+          showFeaturedPlayers: typeof layout.showFeaturedPlayers === "boolean" ? layout.showFeaturedPlayers : true,
+          showGalleryPanel: typeof layout.showGalleryPanel === "boolean" ? layout.showGalleryPanel : true,
+          showFooter: typeof layout.showFooter === "boolean" ? layout.showFooter : true,
+        });
+        const parsedWidths = (layout.blockWidths ?? {}) as Record<string, string>;
+        setBlockWidths({
+          leagueTablePanel: parsedWidths.leagueTablePanel === "half" ? "half" : "full",
+          sponsorsPanel: parsedWidths.sponsorsPanel === "half" ? "half" : "full",
+        });
+      } catch {
+        // keep defaults
+      }
+    }
+  }, [settings, settingsForm]);
+  useEffect(() => {
+    if (editingSlide) {
+      slideForm.reset(editingSlide);
+      setSelectedSlideImage(editingSlide.featured_image_url ?? null);
+    }
+  }, [editingSlide, slideForm]);
+
+  const syncSlideToNews = async (slidePayload: Partial<HeroSlide>) => {
+    const slug = slidePayload.slug ?? toSlug(slidePayload.title ?? "");
+    const title = slidePayload.title?.trim();
+    if (!slug || !title) return;
+
+    const newsPayload: Partial<News> = {
+      slug,
+      title,
+      summary: slidePayload.summary ?? "",
+      content: slidePayload.content ?? slidePayload.summary ?? "",
+      category: slidePayload.category ?? "Featured",
+      featured_image_url: slidePayload.featured_image_url ?? null,
+      author: slidePayload.author ?? "HFN Media",
+      status: slidePayload.status ?? "published",
+      featured: slidePayload.featured ?? false,
+      published_at: slidePayload.published_at ?? new Date().toISOString(),
+    };
+
+    const existingNews = await getAllNews();
+    const matched = existingNews.find((item) => item.slug === slug);
+    if (matched) {
+      await updateNews(matched.id, newsPayload);
+    } else {
+      await createNews(newsPayload);
+    }
+    await qc.invalidateQueries({ queryKey: ["news"] });
+    await qc.invalidateQueries({ queryKey: ["admin-news"] });
+  };
+
+  const settingsMutation = useMutation({
+    mutationFn: upsertSettings,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      notifySuccess("Homepage settings");
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Failed to save homepage settings.";
+      notifyError("Homepage settings", "save", message);
+    },
+  });
+  const createSlideMutation = useMutation({
+    mutationFn: async (payload: Partial<HeroSlide>) => {
+      await syncSlideToNews(payload);
+      return createHeroSlide(payload);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["hero-slides"] });
+      notifySuccess("Slide");
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Failed to save slide.";
+      notifyError("Slide", "save", message);
+    },
+  });
+  const updateSlideMutation = useMutation({
+    mutationFn: async ({ id, payload }: { id: string; payload: Partial<HeroSlide> }) => {
+      await syncSlideToNews(payload);
+      return updateHeroSlide(id, payload);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["hero-slides"] });
+      notifySuccess("Slide", "updated");
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Failed to update slide.";
+      notifyError("Slide", "update", message);
+    },
+  });
+  const deleteSlideMutation = useMutation({
+    mutationFn: deleteHeroSlide,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["hero-slides"] });
+      notifySuccess("Slide", "deleted");
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Failed to delete slide.";
+      notifyError("Slide", "delete", message);
+    },
+  });
+
+  return (
+    <AdminLayout>
+      <h1 className="text-xl font-black text-[#0a2348]">Homepage CMS</h1>
+      <p className="mt-1 text-sm text-slate-600">Control announcement, branding, section visibility and hero slider from this screen.</p>
+
+      <form
+        className="mt-4 grid gap-3 rounded-xl border bg-white p-4"
+        onSubmit={settingsForm.handleSubmit(async (values) => {
+          const homepageLayoutWithWidths = JSON.stringify({ ...visibility, sectionOrder, blockWidths });
+          await settingsMutation.mutateAsync({
+            website_name: values.website_name,
+            announcement_text: values.announcement_text,
+            logo_url: selectedLogoImage ?? values.logo_url ?? null,
+            homepage_layout: homepageLayoutWithWidths,
+            slug: values.slug || "website-settings",
+            status: values.status,
+            featured: values.featured,
+          });
+        })}
+      >
+        <h2 className="font-bold text-[#0a2348]">Branding and Announcement</h2>
+        <input className="rounded border p-2" placeholder="Website Name" {...settingsForm.register("website_name")} />
+        <input className="rounded border p-2" placeholder="Announcement Text" {...settingsForm.register("announcement_text")} />
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Site Logo File</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file, 512)
+                .then((compressed) => setSelectedLogoImage(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process logo image.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Choose logo image from your device.</p>
+        </div>
+        {selectedLogoImage && (
+          <img src={selectedLogoImage} alt="Logo preview" className="h-16 w-auto rounded border p-1" />
+        )}
+        <p className="text-xs text-slate-500">Social media handles are managed in Admin &gt; Social Media.</p>
+        <div className="rounded border p-3">
+          <p className="mb-2 text-xs font-bold uppercase text-[#0a2348]">Visual Homepage Builder (Drag & Drop)</p>
+          <p className="mb-3 text-xs text-slate-500">Sponsors & Footer are fixed at the bottom of every page (sponsors directly above footer).</p>
+          <div className="space-y-2">
+            {sectionOrder.filter((section) => section !== "sponsorsPanel" && section !== "footer").map((section) => (
+              <div
+                key={section}
+                draggable
+                onDragStart={() => setDraggingSection(section)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (!draggingSection || draggingSection === section) return;
+                  const next = [...sectionOrder];
+                  const from = next.indexOf(draggingSection);
+                  const to = next.indexOf(section);
+                  if (from < 0 || to < 0) return;
+                  next.splice(from, 1);
+                  next.splice(to, 0, draggingSection);
+                  setSectionOrder(next);
+                  setDraggingSection(null);
+                }}
+                className="flex cursor-move items-center justify-between rounded border bg-[#f7f9fd] px-3 py-2 text-sm"
+              >
+                <span>
+                  {section === "heroArea" && "Hero Banner"}
+                  {section === "upcomingEvents" && "Upcoming Events"}
+                  {section === "leagueTablePanel" && "League Table"}
+                  {section === "fixturesStrip" && "Fixture/Score Strip"}
+                  {section === "presidentAndNews" && "President + Latest News"}
+                  {section === "featuredPlayers" && "National Players"}
+                  {section === "galleryPanel" && "Photo Gallery"}
+                </span>
+                <span className="text-xs text-slate-500">Drag</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showHeroArea} onChange={(e) => setVisibility((v) => ({ ...v, showHeroArea: e.target.checked }))} /> Show Hero Banner</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showUpcomingEvents} onChange={(e) => setVisibility((v) => ({ ...v, showUpcomingEvents: e.target.checked }))} /> Show Upcoming Events</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showLeagueTablePanel} onChange={(e) => setVisibility((v) => ({ ...v, showLeagueTablePanel: e.target.checked }))} /> Show League Table</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showSponsorsPanel} onChange={(e) => setVisibility((v) => ({ ...v, showSponsorsPanel: e.target.checked }))} /> Show Sponsors Panel</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showFixturesStrip} onChange={(e) => setVisibility((v) => ({ ...v, showFixturesStrip: e.target.checked }))} /> Show Fixture Strip</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showPresidentSection} onChange={(e) => setVisibility((v) => ({ ...v, showPresidentSection: e.target.checked }))} /> Show President Section</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showLatestNews} onChange={(e) => setVisibility((v) => ({ ...v, showLatestNews: e.target.checked }))} /> Show Latest News</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showFeaturedPlayers} onChange={(e) => setVisibility((v) => ({ ...v, showFeaturedPlayers: e.target.checked }))} /> Show National Players</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showGalleryPanel} onChange={(e) => setVisibility((v) => ({ ...v, showGalleryPanel: e.target.checked }))} /> Show Photo Gallery</label>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={visibility.showFooter} onChange={(e) => setVisibility((v) => ({ ...v, showFooter: e.target.checked }))} /> Show Footer + Newsletter</label>
+          </div>
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
+            <label className="text-xs">
+              <span className="mb-1 block font-semibold">League Table Width</span>
+              <select
+                className="w-full rounded border p-2 text-xs"
+                value={blockWidths.leagueTablePanel}
+                onChange={(e) => setBlockWidths((v) => ({ ...v, leagueTablePanel: e.target.value as "full" | "half" }))}
+              >
+                <option value="full">Full Width</option>
+                <option value="half">Half Width</option>
+              </select>
+            </label>
+            <label className="text-xs">
+              <span className="mb-1 block font-semibold">Sponsors Width</span>
+              <select
+                className="w-full rounded border p-2 text-xs"
+                value={blockWidths.sponsorsPanel}
+                onChange={(e) => setBlockWidths((v) => ({ ...v, sponsorsPanel: e.target.value as "full" | "half" }))}
+              >
+                <option value="full">Full Width</option>
+                <option value="half">Half Width</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <button type="submit" disabled={settingsMutation.isPending} className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white disabled:opacity-70">
+          {settingsMutation.isPending ? "Saving..." : "Save Homepage Settings"}
+        </button>
+      </form>
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.2fr_1fr]">
+        <div className="rounded-xl border bg-white p-4">
+          <h2 className="mb-3 font-bold text-[#0a2348]">Hero Slides</h2>
+          <div className="space-y-2">
+            {slides.map((slide) => (
+              <div key={slide.id} className="flex items-center justify-between rounded border p-3">
+                <div>
+                  <p className="font-semibold">{slide.title}</p>
+                  <p className="text-xs text-slate-500">{slide.category} · {slide.status}</p>
+                </div>
+                <div className="space-x-2">
+                  <button type="button" className="text-xs text-[#1f5fab]" onClick={() => setEditingSlide(slide)}>Edit</button>
+                  <button type="button" className="text-xs text-red-600" onClick={() => void deleteSlideMutation.mutateAsync(slide.id)}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <form
+          className="grid gap-3 rounded-xl border bg-white p-4"
+          onSubmit={slideForm.handleSubmit(async (values) => {
+            const payload = {
+              ...values,
+              slug: values.slug || toSlug(values.title ?? ""),
+              published_at: new Date().toISOString(),
+              featured_image_url: selectedSlideImage ?? values.featured_image_url ?? null,
+            };
+            if (editingSlide) {
+              await updateSlideMutation.mutateAsync({ id: editingSlide.id, payload });
+            } else {
+              await createSlideMutation.mutateAsync(payload);
+            }
+            setEditingSlide(null);
+            setSelectedSlideImage(null);
+            slideForm.reset({ title: "", summary: "", category: "Featured", author: "HFN Media", content: "", status: "published", featured: false });
+          })}
+        >
+          <h2 className="font-bold text-[#0a2348]">{editingSlide ? "Edit Slide" : "New Slide"}</h2>
+          <input className="rounded border p-2" placeholder="Slide Title" {...slideForm.register("title")} />
+          <div className="rounded border p-2">
+            <label className="mb-2 block text-xs font-semibold text-slate-600">Featured Image File</label>
+            <input
+              type="file"
+              accept="image/*"
+              className="block w-full text-xs"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  setSelectedSlideImage(typeof reader.result === "string" ? reader.result : null);
+                };
+                reader.readAsDataURL(file);
+              }}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">Choose image from your device instead of pasting URL.</p>
+          </div>
+          {selectedSlideImage && (
+            <img src={selectedSlideImage} alt="Slide preview" className="h-28 w-full rounded border object-cover" />
+          )}
+          <input className="rounded border p-2" placeholder="Category" {...slideForm.register("category")} />
+          <textarea className="rounded border p-2" placeholder="Summary" {...slideForm.register("summary")} />
+          <textarea className="rounded border p-2" rows={4} placeholder="Body/Content" {...slideForm.register("content")} />
+          <label className="flex items-center gap-2 rounded border p-2"><input type="checkbox" {...slideForm.register("featured")} /> Featured Slide</label>
+          <button type="submit" className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editingSlide ? "Update Slide" : "Create Slide"}</button>
+        </form>
+      </div>
+    </AdminLayout>
+  );
+}
+
+function App() {
+  useEffect(() => {
+    runLocalHeroSlidesToNewsMigration();
+  }, []);
+
+  return (
+    <>
+      <ToastViewport />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/news" element={<NewsPage />} />
+        <Route path="/news/:slug" element={<NewsDetailPage />} />
+        <Route path="/players" element={<PlayersPage />} />
+        <Route path="/players/:slug" element={<PlayerDetailPage />} />
+        <Route path="/teams" element={<TeamsPage />} />
+        <Route path="/board-members" element={<BoardMembersPage />} />
+        <Route path="/president-message" element={<PresidentMessagePage />} />
+        <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/gallery/:slug" element={<GalleryDetailPage />} />
+        <Route path="/events" element={<EventsPage />} />
+        <Route path="/events/:slug" element={<EventDetailPage />} />
+        <Route path="/fixtures" element={<FixturesPage />} />
+        <Route path="/fixtures/:id" element={<FixtureDetailPage />} />
+        <Route path="/results" element={<ResultsPage />} />
+        <Route path="/standings" element={<LeagueStandingsPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
+        <Route path="/admin/news" element={<ProtectedRoute><AdminNewsPage /></ProtectedRoute>} />
+        <Route path="/admin/players" element={<ProtectedRoute><AdminPlayersPage /></ProtectedRoute>} />
+        <Route path="/admin/teams" element={<ProtectedRoute><AdminTeamsPage /></ProtectedRoute>} />
+        <Route path="/admin/fixtures" element={<ProtectedRoute><AdminFixturesPage /></ProtectedRoute>} />
+        <Route path="/admin/events" element={<ProtectedRoute><AdminEventsPage /></ProtectedRoute>} />
+        <Route path="/admin/board-members" element={<ProtectedRoute><AdminBoardMembersPage /></ProtectedRoute>} />
+        <Route path="/admin/sponsors" element={<ProtectedRoute><AdminSponsorsPage /></ProtectedRoute>} />
+        <Route path="/admin/gallery" element={<ProtectedRoute><AdminGalleryPage /></ProtectedRoute>} />
+        <Route path="/admin/president-message" element={<ProtectedRoute><AdminPresidentPage /></ProtectedRoute>} />
+        <Route path="/admin/homepage-cms" element={<ProtectedRoute><AdminHomepageCmsPage /></ProtectedRoute>} />
+        <Route path="/admin/footer" element={<ProtectedRoute><AdminFooterPage /></ProtectedRoute>} />
+        <Route path="/admin/social-media" element={<ProtectedRoute><AdminSocialMediaPage /></ProtectedRoute>} />
+        <Route path="/admin/settings" element={<ProtectedRoute><AdminSettingsPage /></ProtectedRoute>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
+}
+
+export default App;
