@@ -39,6 +39,7 @@ import {
   getFixtures,
   getGalleries,
   getHeroSlides,
+  getNewsletterSubscriberCount,
   getPlayers,
   getPresidentMessage,
   getPublishedNews,
@@ -75,6 +76,7 @@ import { AdminLeagueCoachesPage } from "./features/league/AdminLeagueCoachesPage
 import { CoachDashboardPage } from "./features/league/CoachDashboardPage";
 import { CoachLoginPage } from "./features/league/CoachLoginPage";
 import { CoachRegisterPage } from "./features/league/CoachRegisterPage";
+import { getAllLeagueRegistrations } from "./lib/leagueApi";
 import { ADMIN_LOGIN_EMAIL, useAuth } from "./auth/AuthContext";
 import type { BoardMember, Event as FederationEvent, Fixture, Gallery, GalleryLayoutSlot, HeroSlide, News, Player, PresidentMessage, SiteSetting, Sponsor, Team } from "./types/models";
 import type { FooterQuickLink } from "./lib/api";
@@ -1845,20 +1847,71 @@ function AdminLogin() {
 }
 
 function AdminDashboard() {
+  const { data: news = [] } = useQuery({ queryKey: ["admin-news"], queryFn: getAllNews });
+  const { data: players = [] } = useQuery({ queryKey: ["players"], queryFn: getPlayers });
+  const { data: fixtures = [] } = useQuery({ queryKey: ["fixtures"], queryFn: getFixtures });
+  const { data: subscriberCount = 0 } = useQuery({ queryKey: ["newsletter-subscriber-count"], queryFn: getNewsletterSubscriberCount });
+  const { data: leagueRegs = [] } = useQuery({ queryKey: ["admin-league-registrations"], queryFn: getAllLeagueRegistrations });
+  const { data: events = [] } = useQuery({ queryKey: ["admin-events"], queryFn: getAllEvents });
+  const { data: galleries = [] } = useQuery({ queryKey: ["admin-galleries"], queryFn: getAllGalleries });
+
+  const publishedNews = news.filter((item) => item.status === "published").length;
+  const upcomingFixtures = fixtures.filter((item) => item.match_status === "upcoming").length;
+  const recentNews = [...news]
+    .sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime())
+    .slice(0, 4);
+
+  const overviewBars = [
+    { label: "News", value: news.length, color: "bg-[#1f5fab]" },
+    { label: "Players", value: players.length, color: "bg-[#11a36b]" },
+    { label: "Fixtures", value: fixtures.length, color: "bg-[#ff7a00]" },
+    { label: "Events", value: events.length, color: "bg-[#14532d]" },
+    { label: "Galleries", value: galleries.length, color: "bg-[#6b7280]" },
+    { label: "League Clubs", value: leagueRegs.length, color: "bg-[#6b3df4]" },
+    { label: "Subscribers", value: subscriberCount, color: "bg-[#0a2348]" },
+  ];
+  const maxBar = Math.max(...overviewBars.map((item) => item.value), 1);
+
   return (
     <AdminLayout>
       <div className="grid gap-4 md:grid-cols-4">
-        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">News</p><p className="mt-1 text-2xl font-black text-[#0a2348]">32</p></div>
-        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Players</p><p className="mt-1 text-2xl font-black text-[#0a2348]">86</p></div>
-        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Fixtures</p><p className="mt-1 text-2xl font-black text-[#0a2348]">24</p></div>
-        <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Subscribers</p><p className="mt-1 text-2xl font-black text-[#0a2348]">1,245</p></div>
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">News</p>
+          <p className="mt-1 text-2xl font-black text-[#0a2348]">{news.length.toLocaleString()}</p>
+          <p className="mt-1 text-[11px] text-slate-400">{publishedNews} published</p>
+        </div>
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">Players</p>
+          <p className="mt-1 text-2xl font-black text-[#0a2348]">{players.length.toLocaleString()}</p>
+        </div>
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">Fixtures</p>
+          <p className="mt-1 text-2xl font-black text-[#0a2348]">{fixtures.length.toLocaleString()}</p>
+          <p className="mt-1 text-[11px] text-slate-400">{upcomingFixtures} upcoming</p>
+        </div>
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">Subscribers</p>
+          <p className="mt-1 text-2xl font-black text-[#0a2348]">{subscriberCount.toLocaleString()}</p>
+        </div>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="rounded-xl border bg-white p-4">
-          <div className="mb-3 flex items-center justify-between"><p className="font-bold text-[#0a2348]">Website Statistics</p><button className="rounded border px-3 py-1 text-xs">This Month</button></div>
+          <div className="mb-3 flex items-center justify-between">
+            <p className="font-bold text-[#0a2348]">Content Overview</p>
+            <span className="rounded border px-3 py-1 text-xs text-slate-500">Live counts</span>
+          </div>
           <div className="h-52 rounded bg-[linear-gradient(180deg,#eff4fc,#fff)] p-4">
             <div className="flex h-full items-end gap-2">
-              {[45, 60, 50, 70, 65, 80, 90, 75, 85, 100].map((v, i) => <div key={i} className="w-full rounded-t bg-[#1f5fab]" style={{ height: `${v}%` }} />)}
+              {overviewBars.map((item) => (
+                <div key={item.label} className="flex h-full w-full flex-col justify-end">
+                  <div
+                    className={`w-full rounded-t ${item.color}`}
+                    style={{ height: `${Math.max(8, (item.value / maxBar) * 100)}%` }}
+                    title={`${item.label}: ${item.value}`}
+                  />
+                  <p className="mt-1 truncate text-center text-[9px] text-slate-500">{item.label}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -1866,25 +1919,31 @@ function AdminDashboard() {
           <div className="rounded-xl border bg-white p-4">
             <p className="mb-3 font-bold text-[#0a2348]">Quick Actions</p>
             <div className="space-y-2 text-xs">
-              <button className="flex w-full items-center gap-2 rounded bg-[#1f5fab] px-3 py-2 text-white"><FiFileText />Add News</button>
-              <button className="flex w-full items-center gap-2 rounded bg-[#11a36b] px-3 py-2 text-white"><HiOutlineUsers />Add Player</button>
-              <button className="flex w-full items-center gap-2 rounded bg-[#ff7a00] px-3 py-2 text-white"><FiCalendar />Add Fixture</button>
-              <button className="flex w-full items-center gap-2 rounded bg-[#6b7280] px-3 py-2 text-white"><FiImage />Upload Gallery</button>
+              <Link to="/admin/news" className="flex w-full items-center gap-2 rounded bg-[#1f5fab] px-3 py-2 text-white"><FiFileText />Add News</Link>
+              <Link to="/admin/players" className="flex w-full items-center gap-2 rounded bg-[#11a36b] px-3 py-2 text-white"><HiOutlineUsers />Add Player</Link>
+              <Link to="/admin/fixtures" className="flex w-full items-center gap-2 rounded bg-[#ff7a00] px-3 py-2 text-white"><FiCalendar />Add Fixture</Link>
+              <Link to="/admin/gallery" className="flex w-full items-center gap-2 rounded bg-[#6b7280] px-3 py-2 text-white"><FiImage />Upload Gallery</Link>
             </div>
           </div>
           <div className="rounded-xl border bg-white p-4">
-            <p className="mb-2 font-bold text-[#0a2348]">Visitors by Country</p>
-            <div className="mx-auto h-32 w-32 rounded-full border-[18px] border-[#1f5fab] border-r-[#ff7a00] border-b-[#6b3df4] border-l-[#27b07d]" />
+            <p className="mb-2 font-bold text-[#0a2348]">League Clubs Registered</p>
+            <p className="text-3xl font-black text-[#0a2348]">{leagueRegs.length.toLocaleString()}</p>
+            <Link to="/admin/league-coaches" className="mt-2 inline-block text-xs font-bold text-[#14532d]">Manage League Coaches →</Link>
           </div>
         </div>
       </div>
       <div className="mt-4 rounded-xl border bg-white p-4">
-        <p className="mb-3 font-bold text-[#0a2348]">Recent Activities</p>
+        <p className="mb-3 font-bold text-[#0a2348]">Recent News Updates</p>
         <div className="space-y-2 text-sm text-slate-600">
-          <p className="flex items-center gap-2"><FiActivity />New post published: National Championship 2024</p>
-          <p className="flex items-center gap-2"><FiActivity />Player profile updated: James Anderson</p>
-          <p className="flex items-center gap-2"><FiActivity />Fixture result updated: Warriors FC vs Titans HC</p>
-          <p className="flex items-center gap-2"><FiActivity />President message updated</p>
+          {recentNews.map((item) => (
+            <p key={item.id} className="flex items-center gap-2">
+              <FiActivity />
+              <span>
+                {item.status === "published" ? "Published" : "Updated"}: {item.title}
+              </span>
+            </p>
+          ))}
+          {!recentNews.length ? <p className="text-slate-400">No news activity yet.</p> : null}
         </div>
       </div>
     </AdminLayout>

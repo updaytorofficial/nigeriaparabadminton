@@ -1371,3 +1371,15 @@ export async function subscribeNewsletter(email: string) {
   }
   return data;
 }
+
+export async function getNewsletterSubscriberCount() {
+  if (!supabase) {
+    // Local mode has no dedicated subscriber store yet.
+    return 0;
+  }
+  const { count, error } = await supabase
+    .from("newsletter_subscribers")
+    .select("id", { count: "exact", head: true });
+  if (error) throw toError(error);
+  return count ?? 0;
+}
