@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay, Navigation, Pagination } from "swiper/modules";
@@ -70,12 +70,17 @@ import {
 } from "./lib/api";
 import { isSupabaseConfigured } from "./lib/supabase";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
-import { useAuth } from "./auth/AuthContext";
+import { CoachProtectedRoute } from "./auth/CoachProtectedRoute";
+import { AdminLeagueCoachesPage } from "./features/league/AdminLeagueCoachesPage";
+import { CoachDashboardPage } from "./features/league/CoachDashboardPage";
+import { CoachLoginPage } from "./features/league/CoachLoginPage";
+import { CoachRegisterPage } from "./features/league/CoachRegisterPage";
+import { ADMIN_LOGIN_EMAIL, useAuth } from "./auth/AuthContext";
 import type { BoardMember, Event as FederationEvent, Fixture, Gallery, GalleryLayoutSlot, HeroSlide, News, Player, PresidentMessage, SiteSetting, Sponsor, Team } from "./types/models";
 import type { FooterQuickLink } from "./lib/api";
-import { FaBars, FaBell, FaFacebookF, FaInstagram, FaLinkedinIn, FaSearch, FaTelegramPlane, FaTwitter, FaWhatsapp, FaYoutube } from "react-icons/fa";
+import { FaBars, FaBell, FaEnvelope, FaFacebookF, FaInstagram, FaLinkedinIn, FaRedditAlien, FaSearch, FaTelegramPlane, FaTwitter, FaWhatsapp, FaYoutube } from "react-icons/fa";
 import { HiOutlineUsers } from "react-icons/hi2";
-import { FiActivity, FiCalendar, FiCheckCircle, FiFileText, FiImage, FiInfo, FiX, FiXCircle } from "react-icons/fi";
+import { FiActivity, FiCalendar, FiCheckCircle, FiCopy, FiFileText, FiImage, FiInfo, FiX, FiXCircle } from "react-icons/fi";
 
 type ToastType = "success" | "error" | "info";
 type ToastPayload = { message: string; type?: ToastType };
@@ -176,6 +181,92 @@ function ToastViewport() {
 
 function toSlug(value: string) {
   return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function buildNewsShareLinks(title: string, summary: string, path: string) {
+  const shareUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}${path}`
+      : `https://handballnigeria.info${path}`;
+  const shareText = `${title}${summary ? ` - ${summary}` : ""}`;
+  const encodedUrl = encodeURIComponent(shareUrl);
+  const encodedText = encodeURIComponent(shareText);
+  return {
+    shareUrl,
+    shareText,
+    links: [
+      { id: "facebook", label: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`, icon: FaFacebookF, className: "bg-[#1877F2] text-white hover:bg-[#166fe5]" },
+      { id: "twitter", label: "X", href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedText}`, icon: FaTwitter, className: "bg-black text-white hover:bg-[#222]" },
+      { id: "whatsapp", label: "WhatsApp", href: `https://wa.me/?text=${encodedText}%20${encodedUrl}`, icon: FaWhatsapp, className: "bg-[#25D366] text-white hover:bg-[#1ebe57]" },
+      { id: "linkedin", label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`, icon: FaLinkedinIn, className: "bg-[#0A66C2] text-white hover:bg-[#0958a8]" },
+      { id: "telegram", label: "Telegram", href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`, icon: FaTelegramPlane, className: "bg-[#0088cc] text-white hover:bg-[#0077b5]" },
+      { id: "reddit", label: "Reddit", href: `https://www.reddit.com/submit?url=${encodedUrl}&title=${encodeURIComponent(title)}`, icon: FaRedditAlien, className: "bg-[#FF4500] text-white hover:bg-[#e03d00]" },
+      { id: "email", label: "Email", href: `mailto:?subject=${encodeURIComponent(title)}&body=${encodedText}%0A%0A${encodedUrl}`, icon: FaEnvelope, className: "bg-[#14532d] text-white hover:bg-[#1b7f3a]" },
+    ],
+  };
+}
+
+function NewsShareBar({
+  title,
+  summary,
+  path,
+  compact = false,
+}: {
+  title: string;
+  summary: string;
+  path: string;
+  compact?: boolean;
+}) {
+  const { shareUrl, shareText, links } = buildNewsShareLinks(title, summary, path);
+
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${compact ? "" : "border-y border-slate-200 py-3"}`}>
+      {!compact ? <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Share:</span> : null}
+      {links.map((link) => {
+        const Icon = link.icon;
+        return (
+          <a
+            key={link.id}
+            href={link.href}
+            target={link.id === "email" ? undefined : "_blank"}
+            rel={link.id === "email" ? undefined : "noopener noreferrer"}
+            aria-label={`Share on ${link.label}`}
+            title={`Share on ${link.label}`}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-full transition ${
+              compact ? "h-9 w-9" : "px-3 py-1.5 text-xs font-semibold"
+            } ${link.className}`}
+          >
+            <Icon className={compact ? "text-sm" : "text-[12px]"} />
+            {!compact ? <span>{link.label}</span> : null}
+          </a>
+        );
+      })}
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            if (typeof navigator !== "undefined" && navigator.share) {
+              await navigator.share({ title, text: shareText, url: shareUrl });
+              showToast({ type: "success", message: "Post shared." });
+              return;
+            }
+            await navigator.clipboard.writeText(shareUrl);
+            showToast({ type: "success", message: "Post link copied." });
+          } catch {
+            showToast({ type: "error", message: "Could not share post." });
+          }
+        }}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0a2348] text-white transition hover:bg-[#163c73] ${
+          compact ? "h-9 w-9" : "px-3 py-1.5 text-xs font-semibold"
+        }`}
+        title="Copy link"
+        aria-label="Copy link"
+      >
+        <FiCopy className={compact ? "text-sm" : "text-[12px]"} />
+        {!compact ? <span>Copy Link</span> : null}
+      </button>
+    </div>
+  );
 }
 
 async function compressImageFile(file: File, maxWidth = 800): Promise<string> {
@@ -1042,7 +1133,52 @@ function HomePage() {
 
 function NewsPage() {
   const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
-  return <PublicLayout><div className="space-y-4">{news.map((n) => <article key={n.id} className="glass p-4"><h2 className="text-xl font-bold">{n.title}</h2><p>{n.summary}</p><Link className="text-navy" to={`/news/${n.slug}`}>Read more</Link></article>)}</div></PublicLayout>;
+  return (
+    <PublicLayout>
+      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
+        <h1 className="text-2xl font-black text-[#14532d]">Latest News</h1>
+        <p className="mt-1 text-sm text-slate-600">Official updates, league coverage, and federation announcements.</p>
+      </section>
+      <div className="mt-4 space-y-4">
+        {news.map((item) => (
+          <article key={item.id} className="overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white shadow-sm">
+            <div className="grid md:grid-cols-[280px_1fr]">
+              <div className="min-h-[180px] bg-[linear-gradient(135deg,#14532d,#1b7f3a)] md:min-h-full">
+                {item.featured_image_url ? (
+                  <img
+                    src={item.featured_image_url}
+                    alt={item.title}
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="flex h-full min-h-[180px] items-center justify-center px-4 text-center text-xs font-bold uppercase tracking-wide text-white/80">
+                    Handball Federation Of Nigeria
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-col p-5">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#1b7f3a]">{item.category || "News"}</p>
+                <h2 className="mt-1 text-xl font-bold text-[#0a2348] md:text-2xl">{item.title}</h2>
+                <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">{item.summary}</p>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <Link to={`/news/${item.slug}`} className="text-sm font-bold text-[#14532d] hover:text-[#1b7f3a]">
+                    Read more →
+                  </Link>
+                  <NewsShareBar title={item.title} summary={item.summary} path={`/news/${item.slug}`} compact />
+                </div>
+              </div>
+            </div>
+          </article>
+        ))}
+        {!news.length ? (
+          <p className="rounded-2xl border border-dashed border-[#d9e2ef] bg-white p-8 text-center text-sm text-slate-500">
+            No published news yet.
+          </p>
+        ) : null}
+      </div>
+    </PublicLayout>
+  );
 }
 
 function SearchPage() {
@@ -1228,7 +1364,6 @@ function PresidentMessagePage() {
 
 function NewsDetailPage() {
   const { slug } = useParams();
-  const location = useLocation();
   const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
   const { data: heroSlides = [] } = useQuery({ queryKey: ["hero-slides"], queryFn: getHeroSlides });
   const current = news.find((n) => n.slug === slug);
@@ -1236,73 +1371,32 @@ function NewsDetailPage() {
   const matchingSlide = heroSlides.find((slide) => slide.slug === current.slug);
   const displayImage = current.featured_image_url || matchingSlide?.featured_image_url || null;
 
-  const shareUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}${location.pathname}`
-      : `https://handballnigeria.info/news/${current.slug}`;
-  const shareText = `${current.title} - ${current.summary}`;
-  const encodedUrl = encodeURIComponent(shareUrl);
-  const encodedText = encodeURIComponent(shareText);
-
-  const shareLinks = [
-    { id: "facebook", label: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`, icon: FaFacebookF },
-    { id: "twitter", label: "X", href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedText}`, icon: FaTwitter },
-    { id: "whatsapp", label: "WhatsApp", href: `https://wa.me/?text=${encodedText}%20${encodedUrl}`, icon: FaWhatsapp },
-    { id: "linkedin", label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`, icon: FaLinkedinIn },
-    { id: "telegram", label: "Telegram", href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`, icon: FaTelegramPlane },
-  ];
-
   return (
     <PublicLayout>
-      <article className="glass p-6">
+      <article className="overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white">
         {displayImage ? (
           <img
             src={displayImage}
             alt={current.title}
-            className="mb-5 h-56 w-full rounded-xl object-cover md:h-72"
+            className="h-56 w-full object-cover md:h-80"
           />
-        ) : null}
-        <h1 className="text-3xl font-bold">{current.title}</h1>
-        <p className="mt-2 text-sm">{current.author}</p>
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-slate-200 py-3">
-          <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Share:</span>
-          {shareLinks.map((link) => {
-            const Icon = link.icon;
-            return (
-              <a
-                key={link.id}
-                href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Share on ${link.label}`}
-                className="inline-flex items-center gap-1 rounded-full border border-[#d9e7da] bg-white px-3 py-1.5 text-xs font-semibold text-[#14532d] transition hover:border-[#14532d] hover:bg-[#ecfdf3]"
-              >
-                <Icon className="text-[11px]" />
-                {link.label}
-              </a>
-            );
-          })}
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                if (typeof navigator !== "undefined" && navigator.share) {
-                  await navigator.share({ title: current.title, text: shareText, url: shareUrl });
-                  showToast({ type: "success", message: "Post shared." });
-                  return;
-                }
-                await navigator.clipboard.writeText(shareUrl);
-                showToast({ type: "success", message: "Post link copied." });
-              } catch {
-                showToast({ type: "error", message: "Could not share post." });
-              }
-            }}
-            className="inline-flex items-center gap-1 rounded-full bg-[#14532d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1b7f3a]"
-          >
-            Copy Link
-          </button>
+        ) : (
+          <div className="flex h-40 items-center justify-center bg-[linear-gradient(135deg,#14532d,#1b7f3a)] text-sm font-bold uppercase tracking-wide text-white/85 md:h-56">
+            Handball Federation Of Nigeria
+          </div>
+        )}
+        <div className="p-6">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#1b7f3a]">{current.category || "News"}</p>
+          <h1 className="mt-2 text-3xl font-bold text-[#0a2348]">{current.title}</h1>
+          <p className="mt-2 text-sm text-slate-500">{current.author}</p>
+          <div className="mt-4">
+            <NewsShareBar title={current.title} summary={current.summary} path={`/news/${current.slug}`} />
+          </div>
+          <div className="prose mt-5 max-w-none whitespace-pre-wrap text-slate-700">{current.content}</div>
+          <Link to="/news" className="mt-8 inline-block text-xs font-bold text-[#14532d] hover:text-[#1b7f3a]">
+            ← Back to News
+          </Link>
         </div>
-        <div className="prose mt-4 max-w-none">{current.content}</div>
       </article>
     </PublicLayout>
   );
@@ -1685,7 +1779,7 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
           <p className="text-[11px] font-black uppercase leading-tight tracking-wide">Handball Portal</p>
         </div>
         <nav className="space-y-1 text-xs">
-          <Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin">Dashboard</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/news">News</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/players">Players</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/teams">Teams</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/fixtures">Fixtures</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/events">Events</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/board-members">Board Members</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/sponsors">Sponsors</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/gallery">Gallery</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/president-message">President Message</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/homepage-cms">Homepage CMS</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/social-media">Social Media</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/footer">Footer</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/settings">Settings</Link>
+          <Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin">Dashboard</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/news">News</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/players">Players</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/teams">Teams</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/fixtures">Fixtures</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/events">Events</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/league-coaches">League Coaches</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/board-members">Board Members</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/sponsors">Sponsors</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/gallery">Gallery</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/president-message">President Message</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/homepage-cms">Homepage CMS</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/social-media">Social Media</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/footer">Footer</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/settings">Settings</Link>
         </nav>
         <button onClick={() => void signOut()} className="mt-6 w-full rounded bg-[#ff7a00] px-3 py-2 text-xs font-bold text-white">Logout</button>
       </aside>
@@ -1700,8 +1794,18 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
   );
 }
 
+function AdminLeagueCoachesRoute() {
+  return (
+    <AdminLayout>
+      <AdminLeagueCoachesPage />
+    </AdminLayout>
+  );
+}
+
 function AdminLogin() {
-  const { register, handleSubmit } = useForm<{ email: string; password: string }>();
+  const { register, handleSubmit } = useForm<{ email: string; password: string }>({
+    defaultValues: { email: ADMIN_LOGIN_EMAIL, password: "" },
+  });
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -1714,7 +1818,7 @@ function AdminLogin() {
         </p>
       ) : (
         <p className="mt-2 text-xs text-slate-600">
-          Default local admin: <span className="font-semibold">admin@hfn.local</span> / <span className="font-semibold">Admin@12345</span>
+          Default local admin: <span className="font-semibold">{ADMIN_LOGIN_EMAIL}</span>
         </p>
       )}
       <form
@@ -1791,17 +1895,22 @@ function AdminNewsPage() {
   const qc = useQueryClient();
   const { data: news = [] } = useQuery({ queryKey: ["admin-news"], queryFn: getAllNews });
   const [editing, setEditing] = useState<News | null>(null);
-  const form = useForm<Partial<News>>({ defaultValues: { title: "", summary: "", category: "General", author: "HFN Media", content: "", status: "draft", featured: false } });
+  const [selectedNewsImage, setSelectedNewsImage] = useState<string | null>(null);
+  const form = useForm<Partial<News>>({
+    defaultValues: { title: "", summary: "", category: "General", author: "HFN Media", content: "", status: "draft", featured: false },
+  });
 
   useEffect(() => {
     if (!editing) return;
     form.reset(editing);
+    setSelectedNewsImage(editing.featured_image_url ?? null);
   }, [editing, form]);
 
   const createMutation = useMutation({
     mutationFn: createNews,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-news"] });
+      void qc.invalidateQueries({ queryKey: ["news"] });
       notifySuccess("News");
     },
     onError: handleMutationError("News", "save"),
@@ -1810,6 +1919,7 @@ function AdminNewsPage() {
     mutationFn: ({ id, payload }: { id: string; payload: Partial<News> }) => updateNews(id, payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-news"] });
+      void qc.invalidateQueries({ queryKey: ["news"] });
       notifySuccess("News", "updated");
     },
     onError: handleMutationError("News", "update"),
@@ -1818,10 +1928,17 @@ function AdminNewsPage() {
     mutationFn: deleteNews,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-news"] });
+      void qc.invalidateQueries({ queryKey: ["news"] });
       notifySuccess("News", "deleted");
     },
     onError: handleMutationError("News", "delete"),
   });
+
+  const resetForm = () => {
+    setEditing(null);
+    setSelectedNewsImage(null);
+    form.reset({ title: "", summary: "", category: "General", author: "HFN Media", content: "", status: "draft", featured: false });
+  };
 
   return (
     <AdminLayout>
@@ -1829,18 +1946,40 @@ function AdminNewsPage() {
       <div className="rounded-xl border bg-white p-4">
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-lg font-bold text-[#0a2348]">News</h1>
-        <button className="rounded bg-[#1f5fab] px-3 py-2 text-xs font-bold text-white">Add News</button>
+        <button type="button" className="rounded bg-[#1f5fab] px-3 py-2 text-xs font-bold text-white" onClick={resetForm}>
+          Add News
+        </button>
       </div>
       <div className="overflow-hidden rounded border">
         <table className="w-full text-left text-xs">
           <thead className="bg-[#f3f6fb]">
-            <tr><th className="p-2">Title</th><th className="p-2">Category</th><th className="p-2">Status</th><th className="p-2">Action</th></tr>
+            <tr>
+              <th className="p-2">Image</th>
+              <th className="p-2">Title</th>
+              <th className="p-2">Category</th>
+              <th className="p-2">Status</th>
+              <th className="p-2">Action</th>
+            </tr>
           </thead>
           <tbody>
             {news.map((item) => (
               <tr key={item.id} className="border-t">
-                <td className="p-2">{item.title}</td><td className="p-2">{item.category}</td><td className="p-2">{item.status}</td>
-                <td className="p-2"><button className="mr-2 text-[#1f5fab]" onClick={() => setEditing(item)}>Edit</button><button className="text-red-600" onClick={() => void deleteMutation.mutateAsync(item.id)}>Delete</button></td>
+                <td className="p-2">
+                  <div className="h-12 w-16 overflow-hidden rounded border bg-[#f8fafc]">
+                    {item.featured_image_url ? (
+                      <img src={item.featured_image_url} alt={item.title} className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-[10px] text-slate-400">No image</div>
+                    )}
+                  </div>
+                </td>
+                <td className="p-2">{item.title}</td>
+                <td className="p-2">{item.category}</td>
+                <td className="p-2">{item.status}</td>
+                <td className="p-2">
+                  <button type="button" className="mr-2 text-[#1f5fab]" onClick={() => setEditing(item)}>Edit</button>
+                  <button type="button" className="text-red-600" onClick={() => void deleteMutation.mutateAsync(item.id)}>Delete</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1853,6 +1992,7 @@ function AdminNewsPage() {
           const payload: Partial<News> = {
             ...values,
             slug: values.slug || toSlug(values.title ?? ""),
+            featured_image_url: selectedNewsImage ?? values.featured_image_url ?? null,
             published_at: values.status === "published" ? new Date().toISOString() : null,
           };
           if (editing) {
@@ -1860,14 +2000,45 @@ function AdminNewsPage() {
           } else {
             await createMutation.mutateAsync(payload);
           }
-          setEditing(null);
-          form.reset({ title: "", summary: "", category: "General", author: "HFN Media", content: "", status: "draft", featured: false });
+          resetForm();
         })}
       >
+        <h2 className="text-sm font-bold text-[#0a2348]">{editing ? "Edit News" : "Create News"}</h2>
         <input className="rounded border p-2" placeholder="Title" {...form.register("title")} />
         <input className="rounded border p-2" placeholder="Category" {...form.register("category")} />
         <textarea className="rounded border p-2" placeholder="Summary" {...form.register("summary")} />
         <textarea className="rounded border p-2" placeholder="Content" rows={6} {...form.register("content")} />
+        <div className="rounded border p-2">
+          <label className="mb-2 block text-xs font-semibold text-slate-600">Featured Image</label>
+          <input
+            type="file"
+            accept="image/*"
+            className="block w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void compressImageFile(file, 1200)
+                .then((compressed) => setSelectedNewsImage(compressed))
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : "Could not process news image.";
+                  showToast({ type: "error", message });
+                });
+            }}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">Upload a cover image for the news article (recommended landscape).</p>
+        </div>
+        {selectedNewsImage ? (
+          <div className="overflow-hidden rounded-lg border">
+            <img src={selectedNewsImage} alt="News preview" className="h-40 w-full object-cover" />
+            <button
+              type="button"
+              className="w-full border-t px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              onClick={() => setSelectedNewsImage(null)}
+            >
+              Remove image
+            </button>
+          </div>
+        ) : null}
         <div className="grid gap-2 md:grid-cols-3">
           <input className="rounded border p-2" placeholder="Author" {...form.register("author")} />
           <select className="rounded border p-2" {...form.register("status")}>
@@ -1878,6 +2049,11 @@ function AdminNewsPage() {
           <label className="flex items-center gap-2 rounded border p-2"><input type="checkbox" {...form.register("featured")} /> Featured</label>
         </div>
         <button className="rounded bg-[#1f5fab] px-4 py-2 text-sm font-bold text-white">{editing ? "Update" : "Create"}</button>
+        {editing ? (
+          <button type="button" className="rounded border px-4 py-2 text-sm" onClick={resetForm}>
+            Cancel Edit
+          </button>
+        ) : null}
       </form>
       </div>
     </AdminLayout>
@@ -3637,6 +3813,10 @@ function App() {
         <Route path="/results" element={<ResultsPage />} />
         <Route path="/standings" element={<LeagueStandingsPage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/coach/login" element={<CoachLoginPage />} />
+        <Route path="/coach/register" element={<CoachRegisterPage />} />
+        <Route path="/coach/dashboard" element={<CoachProtectedRoute><CoachDashboardPage /></CoachProtectedRoute>} />
+        <Route path="/coach/dashboard/:registrationId" element={<CoachProtectedRoute><CoachDashboardPage /></CoachProtectedRoute>} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
         <Route path="/admin/news" element={<ProtectedRoute><AdminNewsPage /></ProtectedRoute>} />
@@ -3644,6 +3824,7 @@ function App() {
         <Route path="/admin/teams" element={<ProtectedRoute><AdminTeamsPage /></ProtectedRoute>} />
         <Route path="/admin/fixtures" element={<ProtectedRoute><AdminFixturesPage /></ProtectedRoute>} />
         <Route path="/admin/events" element={<ProtectedRoute><AdminEventsPage /></ProtectedRoute>} />
+        <Route path="/admin/league-coaches" element={<ProtectedRoute><AdminLeagueCoachesRoute /></ProtectedRoute>} />
         <Route path="/admin/board-members" element={<ProtectedRoute><AdminBoardMembersPage /></ProtectedRoute>} />
         <Route path="/admin/sponsors" element={<ProtectedRoute><AdminSponsorsPage /></ProtectedRoute>} />
         <Route path="/admin/gallery" element={<ProtectedRoute><AdminGalleryPage /></ProtectedRoute>} />

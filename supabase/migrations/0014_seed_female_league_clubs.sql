@@ -1,0 +1,25 @@
+-- Ensure all Ardova 2026 clubs exist (especially female teams)
+insert into league_clubs (name, gender) values
+  ('Abia', 'male'),
+  ('Air Force', 'male'),
+  ('Benue Buffaloes', 'male'),
+  ('COAS Shooters', 'male'),
+  ('Correction Boys', 'male'),
+  ('De Defenders', 'male'),
+  ('Kano Pillars', 'male'),
+  ('Niger United', 'male'),
+  ('Osun United', 'male'),
+  ('Safety Shooters', 'male'),
+  ('Rima Strikers', 'male'),
+  ('Tojemarine Academy', 'male'),
+  ('Defender Babes', 'female'),
+  ('Ekiti Queens', 'female'),
+  ('Funad Academy', 'female'),
+  ('Imo Grasshoppers', 'female'),
+  ('Omo-Ogiefo Academy', 'female'),
+  ('Peacocks of Jos', 'female'),
+  ('Rivers Queens', 'female'),
+  ('Safety Babes', 'female'),
+  ('Rima Queens', 'female'),
+  ('Soof HC Benin City', 'female')
+on conflict (name, gender, league_season) do nothing;
