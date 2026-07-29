@@ -394,8 +394,13 @@ export async function getSettings() {
       return fallbackSettings;
     }
   }
-  const { data, error } = await supabase.from("settings").select("*").limit(1).maybeSingle();
-  if (error) throw error;
+  const { data, error } = await supabase
+    .from("settings")
+    .select("*")
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw toError(error);
   return (data ?? fallbackSettings) as SiteSetting;
 }
 
@@ -709,12 +714,12 @@ export async function upsertPresidentMessage(payload: Partial<PresidentMessage>)
 
 export async function upsertSettings(payload: Partial<SiteSetting>) {
   const existing = await getSettings();
-  const base = existing ?? fallbackSettings;
+  const base = existing?.id && existing.id !== "settings-1" ? existing : { ...fallbackSettings, ...existing };
   const merged: SiteSetting = {
     ...base,
     ...payload,
-    website_name: payload.website_name?.trim() || base.website_name,
-    slug: payload.slug?.trim() || base.slug,
+    website_name: payload.website_name?.trim() || base.website_name || fallbackSettings.website_name,
+    slug: payload.slug?.trim() || (existing?.id && existing.id !== "settings-1" ? existing.slug : "website-settings"),
     updated_at: new Date().toISOString(),
   };
 
@@ -725,7 +730,7 @@ export async function upsertSettings(payload: Partial<SiteSetting>) {
 
   const normalized: Partial<SiteSetting> = {
     website_name: merged.website_name,
-    slug: merged.slug,
+    slug: merged.slug || "website-settings",
     logo_url: merged.logo_url ?? null,
     favicon_url: merged.favicon_url ?? null,
     primary_color: merged.primary_color ?? "#0B1F3A",
@@ -748,44 +753,65 @@ export async function upsertSettings(payload: Partial<SiteSetting>) {
     updated_at: merged.updated_at,
   };
 
-  const { data: existingRow, error: fetchError } = await supabase
+  // Prefer the most recently updated settings row (avoid .single() failures when 0/many rows exist).
+  const { data: rows, error: listError } = await supabase
     .from("settings")
-    .select("id")
-    .eq("slug", normalized.slug)
-    .maybeSingle();
-  if (fetchError) throw fetchError;
+    .select("id, slug")
+    .order("updated_at", { ascending: false })
+    .limit(10);
+  if (listError) throw toError(listError);
 
-  if (existingRow?.id) {
+  const targetId =
+    rows?.find((row) => row.slug === normalized.slug)?.id ??
+    rows?.[0]?.id ??
+    (existing.id && existing.id !== "settings-1" ? existing.id : null);
+
+  if (targetId) {
     const { data, error } = await supabase
       .from("settings")
       .update(normalized)
-      .eq("id", existingRow.id)
+      .eq("id", targetId)
       .select("*")
-      .single();
+      .maybeSingle();
     if (error) throw toError(error);
+    if (!data) {
+      throw new Error("Could not update settings. Ensure your account is in the admins table and settings RLS policies allow admin updates.");
+    }
     return data as SiteSetting;
   }
 
-  const { data: fallbackRow, error: fallbackError } = await supabase
+  const { data, error } = await supabase
     .from("settings")
-    .select("id")
-    .limit(1)
+    .insert(normalized)
+    .select("*")
     .maybeSingle();
-  if (fallbackError) throw fallbackError;
-
-  if (fallbackRow?.id) {
-    const { data, error } = await supabase
-      .from("settings")
-      .update(normalized)
-      .eq("id", fallbackRow.id)
-      .select("*")
-      .single();
-    if (error) throw toError(error);
-    return data as SiteSetting;
+  if (error) {
+    const message = error.message.toLowerCase();
+    if (message.includes("duplicate") || error.code === "23505") {
+      // Race: another row was created — update the latest one instead.
+      const { data: retryRows, error: retryListError } = await supabase
+        .from("settings")
+        .select("id")
+        .order("updated_at", { ascending: false })
+        .limit(1);
+      if (retryListError) throw toError(retryListError);
+      const retryId = retryRows?.[0]?.id;
+      if (!retryId) throw toError(error);
+      const { data: retryData, error: retryError } = await supabase
+        .from("settings")
+        .update(normalized)
+        .eq("id", retryId)
+        .select("*")
+        .maybeSingle();
+      if (retryError) throw toError(retryError);
+      if (!retryData) throw toError(error);
+      return retryData as SiteSetting;
+    }
+    throw toError(error);
   }
-
-  const { data, error } = await supabase.from("settings").insert(normalized).select("*").single();
-  if (error) throw toError(error);
+  if (!data) {
+    throw new Error("Could not create settings. Ensure your account is in the admins table.");
+  }
   return data as SiteSetting;
 }
 
