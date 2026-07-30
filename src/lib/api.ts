@@ -1227,10 +1227,32 @@ function writeLocalEvents(events: Event[]) {
   localStorage.setItem(LOCAL_EVENTS_KEY, JSON.stringify(events));
 }
 
+export type EventTimingStatus = "upcoming" | "ongoing" | "past";
+
+function eventStartMs(event: Event) {
+  return event.published_at ? new Date(event.published_at).getTime() : Number.NaN;
+}
+
+function eventEndMs(event: Event) {
+  if (event.event_end_at) return new Date(event.event_end_at).getTime();
+  return eventStartMs(event);
+}
+
+export function getEventTimingStatus(event: Event, now = Date.now()): EventTimingStatus {
+  const start = eventStartMs(event);
+  const end = eventEndMs(event);
+  if (!Number.isFinite(start) && !Number.isFinite(end)) return "upcoming";
+  const startSafe = Number.isFinite(start) ? start : end;
+  const endSafe = Number.isFinite(end) ? end : start;
+  if (now < startSafe) return "upcoming";
+  if (now > endSafe) return "past";
+  return "ongoing";
+}
+
+/** True for events that have not finished yet (upcoming or currently ongoing). */
 export function isUpcomingEvent(event: Event) {
-  const end = event.event_end_at ?? event.published_at;
-  if (!end) return true;
-  return new Date(end).getTime() >= Date.now();
+  const status = getEventTimingStatus(event);
+  return status === "upcoming" || status === "ongoing";
 }
 
 export async function getEvents() {
@@ -1250,9 +1272,21 @@ export async function getEvents() {
 
 export async function getUpcomingEvents(limit = 3) {
   const events = await getEvents();
-  const upcoming = events.filter(isUpcomingEvent);
-  const featured = upcoming.filter((item) => item.featured);
-  const source = featured.length ? featured : upcoming;
+  const active = events
+    .filter(isUpcomingEvent)
+    .sort((a, b) => eventStartMs(a) - eventStartMs(b));
+  const featuredActive = active.filter((item) => item.featured);
+  let source = featuredActive.length ? featuredActive : active;
+
+  // If nothing is upcoming/ongoing, still show recent featured (or recent) events on the homepage.
+  if (!source.length) {
+    const past = events
+      .filter((item) => getEventTimingStatus(item) === "past")
+      .sort((a, b) => eventEndMs(b) - eventEndMs(a));
+    const featuredPast = past.filter((item) => item.featured);
+    source = featuredPast.length ? featuredPast : past;
+  }
+
   return source.slice(0, limit);
 }
 

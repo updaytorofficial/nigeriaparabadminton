@@ -53,6 +53,7 @@ import {
   socialUrlToHandle,
   isActiveSocialUrl,
   isUpcomingEvent,
+  getEventTimingStatus,
   seedSampleTeams,
   subscribeNewsletter,
   getTeams,
@@ -79,7 +80,7 @@ import { CoachRegisterPage } from "./features/league/CoachRegisterPage";
 import { getAllLeagueRegistrations } from "./lib/leagueApi";
 import { ADMIN_LOGIN_EMAIL, useAuth } from "./auth/AuthContext";
 import type { BoardMember, Event as FederationEvent, Fixture, Gallery, GalleryLayoutSlot, HeroSlide, News, Player, PresidentMessage, SiteSetting, Sponsor, Team } from "./types/models";
-import type { FooterQuickLink } from "./lib/api";
+import type { FooterQuickLink, EventTimingStatus } from "./lib/api";
 import { FaBars, FaBell, FaEnvelope, FaFacebookF, FaInstagram, FaLinkedinIn, FaRedditAlien, FaSearch, FaTelegramPlane, FaTwitter, FaWhatsapp, FaYoutube } from "react-icons/fa";
 import { HiOutlineUsers } from "react-icons/hi2";
 import { FiActivity, FiCalendar, FiCheckCircle, FiCopy, FiFileText, FiImage, FiInfo, FiX, FiXCircle } from "react-icons/fi";
@@ -488,8 +489,12 @@ function buildMonthCalendar(reference = new Date()): CalendarCell[] {
   return cells;
 }
 
-function collectEventDaysInMonth(events: FederationEvent[], year: number, month: number) {
-  const days = new Set<number>();
+function collectEventDayStatusesInMonth(events: FederationEvent[], year: number, month: number) {
+  const dayStatuses = new Map<number, EventTimingStatus>();
+  const rank: Record<EventTimingStatus, number> = { ongoing: 3, upcoming: 2, past: 1 };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
   events.forEach((event) => {
     if (!event.published_at) return;
     const start = new Date(event.published_at);
@@ -498,12 +503,46 @@ function collectEventDaysInMonth(events: FederationEvent[], year: number, month:
     const endDate = new Date(end.getFullYear(), end.getMonth(), end.getDate());
     while (cursor <= endDate) {
       if (cursor.getFullYear() === year && cursor.getMonth() === month) {
-        days.add(cursor.getDate());
+        const day = cursor.getDate();
+        let status: EventTimingStatus;
+        if (cursor.getTime() < today.getTime()) status = "past";
+        else if (cursor.getTime() > today.getTime()) status = "upcoming";
+        else status = "ongoing";
+
+        // Prefer event-level status when the calendar day is "today" within the event range
+        const eventStatus = getEventTimingStatus(event);
+        if (isSameCalendarDay(cursor, today)) status = eventStatus;
+        else if (eventStatus === "ongoing" && cursor >= today && cursor <= endDate) status = "ongoing";
+
+        const existing = dayStatuses.get(day);
+        if (!existing || rank[status] > rank[existing]) {
+          dayStatuses.set(day, status);
+        }
       }
       cursor.setDate(cursor.getDate() + 1);
     }
   });
-  return days;
+  return dayStatuses;
+}
+
+function eventStatusLabel(status: EventTimingStatus) {
+  if (status === "ongoing") return "Ongoing";
+  if (status === "past") return "Past";
+  return "Upcoming";
+}
+
+function eventStatusBadgeClass(status: EventTimingStatus) {
+  if (status === "ongoing") return "bg-amber-500 text-white";
+  if (status === "past") return "bg-slate-500 text-white";
+  return "bg-[#14532d] text-white";
+}
+
+function calendarDayStatusClass(status: EventTimingStatus | undefined, isToday: boolean) {
+  if (isToday && !status) return "bg-[#14532d] font-bold text-white";
+  if (status === "ongoing") return isToday ? "bg-amber-500 font-bold text-white ring-2 ring-amber-200" : "bg-amber-100 font-semibold text-amber-800 ring-1 ring-amber-400";
+  if (status === "upcoming") return isToday ? "bg-[#14532d] font-bold text-white ring-2 ring-emerald-200" : "bg-[#ecfdf3] font-semibold text-[#14532d] ring-1 ring-[#86efac]";
+  if (status === "past") return isToday ? "bg-slate-600 font-bold text-white" : "bg-slate-100 font-semibold text-slate-600 ring-1 ring-slate-300";
+  return "bg-white/70 text-[#14532d]";
 }
 
 function isSameCalendarDay(a: Date, b: Date) {
@@ -556,60 +595,74 @@ function EventCountdown({ target }: { target: string | null }) {
 }
 
 function UpcomingEventsSection() {
-  const { data: upcoming = [] } = useQuery({ queryKey: ["upcoming-events"], queryFn: () => getUpcomingEvents(3) });
+  const { data: homepageEvents = [] } = useQuery({ queryKey: ["upcoming-events"], queryFn: () => getUpcomingEvents(3) });
   const { data: allEvents = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
   const calendarMonth = useMemo(() => new Date(), []);
   const monthLabel = calendarMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const calendarCells = useMemo(() => buildMonthCalendar(calendarMonth), [calendarMonth]);
-  const eventDaysInMonth = useMemo(
-    () => collectEventDaysInMonth(allEvents, calendarMonth.getFullYear(), calendarMonth.getMonth()),
+  const eventDayStatuses = useMemo(
+    () => collectEventDayStatusesInMonth(allEvents, calendarMonth.getFullYear(), calendarMonth.getMonth()),
     [allEvents, calendarMonth],
   );
   const today = useMemo(() => new Date(), []);
+  const hasActive = homepageEvents.some((event) => isUpcomingEvent(event));
+  const sectionTitle = hasActive ? "Upcoming Events" : "Events";
 
-  if (!upcoming.length) return null;
+  if (!homepageEvents.length && !allEvents.length) return null;
 
   return (
     <section className="mt-4 overflow-hidden rounded-2xl border border-[#86efac] bg-[linear-gradient(135deg,#dcfce7_0%,#bbf7d0_45%,#86efac_100%)] text-[#14532d] shadow-[0_16px_40px_-20px_rgba(34,197,94,0.35)]">
       <div className="grid gap-4 p-4 md:grid-cols-[1fr_auto] md:p-6">
         <div>
           <div className="mb-4 flex items-center justify-between">
-            <p className="text-sm font-bold uppercase tracking-[0.12em] text-[#14532d]">Upcoming Events</p>
+            <p className="text-sm font-bold uppercase tracking-[0.12em] text-[#14532d]">{sectionTitle}</p>
             <Link to="/events" className="text-xs font-bold uppercase tracking-wide text-[#b45309] hover:text-[#d97706]">
               Full Events
             </Link>
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {upcoming.map((event) => {
-              const start = formatEventDayMonth(event.published_at ?? event.created_at);
-              const end = formatEventDayMonth(event.event_end_at ?? event.published_at ?? event.created_at);
-              return (
-                <Link key={event.id} to={`/events/${event.slug}`} className="group rounded-xl border border-[#86efac] bg-white/55 p-3 transition hover:bg-white/75">
-                  <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                    {event.category || "Event"}
-                  </p>
-                  {event.featured_image_url ? (
-                    <img src={event.featured_image_url} alt={event.title} className="mt-3 h-24 w-full rounded-lg object-cover" loading="lazy" />
-                  ) : null}
-                  <div className="mt-3 flex items-end gap-2">
-                    <div>
-                      <p className="text-4xl font-light leading-none text-[#14532d]">{start.day}</p>
-                      <p className="text-xs uppercase text-[#166534]/80">{start.month}</p>
+          {homepageEvents.length ? (
+            <div className="grid gap-4 md:grid-cols-3">
+              {homepageEvents.map((event) => {
+                const start = formatEventDayMonth(event.published_at ?? event.created_at);
+                const end = formatEventDayMonth(event.event_end_at ?? event.published_at ?? event.created_at);
+                const status = getEventTimingStatus(event);
+                return (
+                  <Link key={event.id} to={`/events/${event.slug}`} className="group rounded-xl border border-[#86efac] bg-white/55 p-3 transition hover:bg-white/75">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                        {event.category || "Event"}
+                      </p>
+                      <span className={`inline-flex rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(status)}`}>
+                        {eventStatusLabel(status)}
+                      </span>
                     </div>
-                    <p className="pb-2 text-xl text-[#166534]/50">/</p>
-                    <div>
-                      <p className="text-4xl font-light leading-none text-[#14532d]">{end.day}</p>
-                      <p className="text-xs uppercase text-[#166534]/80">{end.month}</p>
+                    {event.featured_image_url ? (
+                      <img src={event.featured_image_url} alt={event.title} className="mt-3 h-24 w-full rounded-lg object-cover" loading="lazy" />
+                    ) : null}
+                    <div className="mt-3 flex items-end gap-2">
+                      <div>
+                        <p className="text-4xl font-light leading-none text-[#14532d]">{start.day}</p>
+                        <p className="text-xs uppercase text-[#166534]/80">{start.month}</p>
+                      </div>
+                      <p className="pb-2 text-xl text-[#166534]/50">/</p>
+                      <div>
+                        <p className="text-4xl font-light leading-none text-[#14532d]">{end.day}</p>
+                        <p className="text-xs uppercase text-[#166534]/80">{end.month}</p>
+                      </div>
                     </div>
-                  </div>
-                  <p className="mt-3 line-clamp-2 text-sm font-semibold leading-5 text-[#14532d]">{event.title}</p>
-                  <p className="mt-2 text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
-                </Link>
-              );
-            })}
-          </div>
+                    <p className="mt-3 line-clamp-2 text-sm font-semibold leading-5 text-[#14532d]">{event.title}</p>
+                    <p className="mt-2 text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-[#86efac] bg-white/50 p-4 text-sm text-[#166534]">
+              No events scheduled yet. Check back soon.
+            </p>
+          )}
         </div>
-        <aside className="rounded-xl border border-[#86efac] bg-white/50 p-4 md:w-[260px]">
+        <aside className="rounded-xl border border-[#86efac] bg-white/50 p-4 md:w-[280px]">
           <p className="text-center text-sm font-semibold text-[#14532d]">{monthLabel}</p>
           <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] uppercase text-[#166534]/70">
             {["S", "M", "T", "W", "T", "F", "S"].map((label, index) => (
@@ -621,29 +674,35 @@ function UpcomingEventsSection() {
               if (!cell.date || cell.day === null) {
                 return <span key={`empty-${index}`} className="min-h-[34px] rounded py-1" aria-hidden="true" />;
               }
-              const hasEvent = eventDaysInMonth.has(cell.day);
+              const status = eventDayStatuses.get(cell.day);
               const isToday = isSameCalendarDay(cell.date, today);
               return (
                 <span
                   key={cell.date.toISOString()}
-                  className={`flex min-h-[34px] flex-col items-center justify-center rounded py-0.5 ${
-                    isToday
-                      ? "bg-[#14532d] font-bold text-white"
-                      : hasEvent
-                        ? "bg-[#ecfdf3] font-semibold text-[#14532d] ring-1 ring-[#86efac]"
-                        : "bg-white/70 text-[#14532d]"
-                  }`}
-                  title={hasEvent ? "Event scheduled" : undefined}
+                  className={`flex min-h-[34px] flex-col items-center justify-center rounded py-0.5 ${calendarDayStatusClass(status, isToday)}`}
+                  title={status ? `${eventStatusLabel(status)} event` : isToday ? "Today" : undefined}
                 >
                   <span>{cell.day}</span>
-                  {hasEvent ? <span className="text-[10px] leading-none text-[#f59f00]">*</span> : <span className="h-[10px]" aria-hidden="true" />}
+                  {status ? (
+                    <span
+                      className={`text-[10px] leading-none ${
+                        status === "ongoing" ? "text-amber-700" : status === "past" ? "text-slate-500" : "text-[#f59f00]"
+                      }`}
+                    >
+                      *
+                    </span>
+                  ) : (
+                    <span className="h-[10px]" aria-hidden="true" />
+                  )}
                 </span>
               );
             })}
           </div>
-          <p className="mt-3 text-center text-[10px] text-[#166534]/75">
-            <span className="font-bold text-[#f59f00]">*</span> Event day
-          </p>
+          <div className="mt-3 grid gap-1 text-[10px] text-[#166534]/90">
+            <p className="flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#86efac] ring-1 ring-[#14532d]/30" /> Upcoming</p>
+            <p className="flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-amber-400" /> Ongoing</p>
+            <p className="flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-slate-400" /> Past</p>
+          </div>
         </aside>
       </div>
     </section>
@@ -1539,16 +1598,17 @@ function TeamsPage() {
 
 function EventsPage() {
   const { data: events = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
-  const upcoming = events.filter(isUpcomingEvent);
+  const upcoming = events.filter((event) => getEventTimingStatus(event) === "upcoming");
+  const ongoing = events.filter((event) => getEventTimingStatus(event) === "ongoing");
+  const past = events
+    .filter((event) => getEventTimingStatus(event) === "past")
+    .sort((a, b) => new Date(b.published_at ?? b.created_at).getTime() - new Date(a.published_at ?? a.created_at).getTime());
 
-  return (
-    <PublicLayout>
-      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
-        <h1 className="text-2xl font-black text-[#14532d]">Upcoming Events</h1>
-        <p className="mt-1 text-sm text-slate-600">Select an event to view complete details, registration, and countdown.</p>
-      </section>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        {upcoming.map((event) => (
+  const renderEventCards = (items: FederationEvent[]) => (
+    <div className="mt-4 grid gap-4 md:grid-cols-2">
+      {items.map((event) => {
+        const status = getEventTimingStatus(event);
+        return (
           <Link key={event.id} to={`/events/${event.slug}`} className="overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white transition hover:border-[#1b7f3a]/40 hover:shadow-sm">
             {event.featured_image_url ? (
               <img src={event.featured_image_url} alt={event.title} className="h-40 w-full object-cover" loading="lazy" />
@@ -1558,21 +1618,53 @@ function EventsPage() {
               </div>
             )}
             <div className="p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#14532d]">
-                {new Date(event.published_at ?? event.created_at).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#14532d]">
+                  {new Date(event.published_at ?? event.created_at).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
+                </p>
+                <span className={`inline-flex rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(status)}`}>
+                  {eventStatusLabel(status)}
+                </span>
+              </div>
               <h3 className="mt-1 text-lg font-bold text-[#0a2a58]">{event.title}</h3>
               <p className="mt-1 text-sm text-slate-600">{event.venue || event.summary || "Venue TBA"}</p>
               {event.organizer ? <p className="mt-1 text-xs text-slate-500">Organizer: {event.organizer}</p> : null}
               <p className="mt-3 text-xs font-bold text-[#14532d]">View details →</p>
             </div>
           </Link>
-        ))}
-      </div>
-      {!upcoming.length ? (
-        <p className="mt-4 rounded-xl border border-dashed border-[#d9e2ef] bg-white p-6 text-center text-sm text-slate-500">
-          No upcoming events published yet.
-        </p>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <PublicLayout>
+      <section className="rounded-2xl border border-[#d9e2ef] bg-white p-5">
+        <h1 className="text-2xl font-black text-[#14532d]">Events</h1>
+        <p className="mt-1 text-sm text-slate-600">Browse upcoming, ongoing, and past federation events.</p>
+      </section>
+
+      {ongoing.length ? (
+        <section className="mt-4">
+          <h2 className="text-lg font-bold text-amber-700">Ongoing</h2>
+          {renderEventCards(ongoing)}
+        </section>
+      ) : null}
+
+      <section className="mt-6">
+        <h2 className="text-lg font-bold text-[#14532d]">Upcoming</h2>
+        {upcoming.length ? renderEventCards(upcoming) : (
+          <p className="mt-4 rounded-xl border border-dashed border-[#d9e2ef] bg-white p-6 text-center text-sm text-slate-500">
+            No upcoming events published yet.
+          </p>
+        )}
+      </section>
+
+      {past.length ? (
+        <section className="mt-6">
+          <h2 className="text-lg font-bold text-slate-600">Past</h2>
+          {renderEventCards(past)}
+        </section>
       ) : null}
     </PublicLayout>
   );
@@ -3179,8 +3271,14 @@ function AdminEventsPage() {
             </div>
             <h3 className="mt-2 font-semibold">{event.title}</h3>
             <p className="text-xs text-slate-500">{event.venue || "No venue"}</p>
+            <p className="mt-1">
+              <span className={`inline-flex rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(getEventTimingStatus(event))}`}>
+                {eventStatusLabel(getEventTimingStatus(event))}
+              </span>
+            </p>
             <p className="text-[11px] text-slate-400">
               {event.published_at ? new Date(event.published_at).toLocaleString() : "No start date"}
+              {event.event_end_at ? ` → ${new Date(event.event_end_at).toLocaleString()}` : ""}
             </p>
             <div className="mt-2 flex gap-2">
               <button type="button" className="rounded bg-orange px-3 py-1 text-sm text-white" onClick={() => setEditing(event)}>Edit</button>
