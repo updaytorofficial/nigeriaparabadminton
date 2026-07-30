@@ -633,31 +633,43 @@ function UpcomingEventsSection() {
     const end = formatEventDayMonth(event.event_end_at ?? event.published_at ?? event.created_at);
     const status = getEventTimingStatus(event);
     return (
-      <Link key={event.id} to={`/events/${event.slug}`} className="group rounded-xl border border-[#86efac] bg-white/55 p-3 transition hover:bg-white/75">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-            {event.category || "Event"}
-          </p>
-          <span className={`inline-flex rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(status)}`}>
-            {eventStatusLabel(status)}
-          </span>
+      <Link
+        key={event.id}
+        to={`/events/${event.slug}`}
+        className="group flex overflow-hidden rounded-xl border border-[#86efac] bg-white/70 transition hover:bg-white hover:shadow-sm"
+      >
+        <div className="relative h-28 w-[38%] min-w-[120px] max-w-[200px] shrink-0 bg-[#ecfdf3] sm:h-32">
+          {event.featured_image_url ? (
+            <img src={event.featured_image_url} alt={event.title} className="h-full w-full object-cover" loading="lazy" />
+          ) : (
+            <div className="flex h-full items-center justify-center px-2 text-center text-[10px] font-bold uppercase tracking-wide text-[#166534]/70">
+              {event.category || "Event"}
+            </div>
+          )}
         </div>
-        {event.featured_image_url ? (
-          <img src={event.featured_image_url} alt={event.title} className="mt-3 h-24 w-full rounded-lg object-cover" loading="lazy" />
-        ) : null}
-        <div className="mt-3 flex items-end gap-2">
-          <div>
-            <p className="text-4xl font-light leading-none text-[#14532d]">{start.day}</p>
-            <p className="text-xs uppercase text-[#166534]/80">{start.month}</p>
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+              {event.category || "Event"}
+            </p>
+            <span className={`inline-flex rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(status)}`}>
+              {eventStatusLabel(status)}
+            </span>
           </div>
-          <p className="pb-2 text-xl text-[#166534]/50">/</p>
-          <div>
-            <p className="text-4xl font-light leading-none text-[#14532d]">{end.day}</p>
-            <p className="text-xs uppercase text-[#166534]/80">{end.month}</p>
+          <div className="flex items-end gap-1.5 text-[#14532d]">
+            <div className="flex items-baseline gap-1">
+              <span className="text-2xl font-light leading-none sm:text-3xl">{start.day}</span>
+              <span className="text-[10px] uppercase text-[#166534]/80">{start.month}</span>
+            </div>
+            <span className="pb-0.5 text-base text-[#166534]/45">/</span>
+            <div className="flex items-baseline gap-1">
+              <span className="text-2xl font-light leading-none sm:text-3xl">{end.day}</span>
+              <span className="text-[10px] uppercase text-[#166534]/80">{end.month}</span>
+            </div>
           </div>
+          <p className="line-clamp-2 text-sm font-semibold leading-5 text-[#14532d] group-hover:text-[#0a2348]">{event.title}</p>
+          <p className="truncate text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
         </div>
-        <p className="mt-3 line-clamp-2 text-sm font-semibold leading-5 text-[#14532d]">{event.title}</p>
-        <p className="mt-2 text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
       </Link>
     );
   };
@@ -665,7 +677,7 @@ function UpcomingEventsSection() {
   return (
     <section className="mt-4 overflow-hidden rounded-2xl border border-[#86efac] bg-[linear-gradient(135deg,#dcfce7_0%,#bbf7d0_45%,#86efac_100%)] text-[#14532d] shadow-[0_16px_40px_-20px_rgba(34,197,94,0.35)]">
       <div className="grid gap-4 p-4 md:grid-cols-[1fr_auto] md:p-6">
-        <div>
+        <div className="min-w-0">
           <div className="mb-4 flex items-center justify-between">
             <p className="text-sm font-bold uppercase tracking-[0.12em] text-[#14532d]">Events</p>
             <Link to="/events" className="text-xs font-bold uppercase tracking-wide text-[#b45309] hover:text-[#d97706]">
@@ -676,21 +688,21 @@ function UpcomingEventsSection() {
           {ongoingEvents.length ? (
             <div>
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-700">Ongoing</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{ongoingEvents.map(renderEventCard)}</div>
+              <div className="grid gap-3">{ongoingEvents.map(renderEventCard)}</div>
             </div>
           ) : null}
 
           {upcomingOnlyEvents.length ? (
             <div className={ongoingEvents.length ? "mt-5" : undefined}>
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#166534]">Upcoming</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{upcomingOnlyEvents.map(renderEventCard)}</div>
+              <div className="grid gap-3">{upcomingOnlyEvents.map(renderEventCard)}</div>
             </div>
           ) : null}
 
           {pastEvents.length ? (
             <div className={activeEvents.length ? "mt-5" : undefined}>
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-600">Past Events</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{pastEvents.map(renderEventCard)}</div>
+              <div className="grid gap-3">{pastEvents.map(renderEventCard)}</div>
             </div>
           ) : null}
 
