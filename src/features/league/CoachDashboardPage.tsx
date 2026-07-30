@@ -14,6 +14,7 @@ import {
   saveRosterPlayer,
   updateLeagueRegistration,
 } from "../../lib/leagueApi";
+import { downloadClubTeamListPdf } from "../../lib/leaguePdf";
 import type { LeagueRosterOfficial, LeagueRosterPlayer } from "../../types/league";
 
 const emptyPlayer = (): Partial<LeagueRosterPlayer> => ({
@@ -51,6 +52,7 @@ export function CoachDashboardPage() {
   const [playerForm, setPlayerForm] = useState<Partial<LeagueRosterPlayer>>(emptyPlayer());
   const [officialForm, setOfficialForm] = useState<Partial<LeagueRosterOfficial>>(emptyOfficial());
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const { data: registration, isLoading } = useQuery({
     queryKey: ["league-registration", registrationId],
@@ -114,6 +116,20 @@ export function CoachDashboardPage() {
 
   const heading = useMemo(() => registration?.club?.name ?? "Team Dashboard", [registration]);
 
+  const handleDownloadPdf = async () => {
+    if (!registration) return;
+    setDownloadingPdf(true);
+    setFeedback(null);
+    try {
+      await downloadClubTeamListPdf({ registration, players, officials });
+      setFeedback("Team list PDF downloaded.");
+    } catch (error: unknown) {
+      setFeedback(error instanceof Error ? error.message : "Could not download PDF.");
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   if (!registrationId) {
     if (isCoach && coachRegistrationId) return <Navigate to={`/coach/dashboard/${coachRegistrationId}`} replace />;
     return <Navigate to="/coach/login" replace />;
@@ -137,6 +153,14 @@ export function CoachDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded bg-[#0a2348] px-3 py-2 text-sm font-bold text-white disabled:opacity-60"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadPdf()}
+            >
+              {downloadingPdf ? "Preparing PDF..." : "Download Team PDF"}
+            </button>
             {isAdmin ? (
               <Link to="/admin/league-coaches" className="rounded border px-3 py-2 text-sm font-semibold text-[#0a2348]">
                 Back to Admin

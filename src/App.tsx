@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay, Navigation, Pagination } from "swiper/modules";
@@ -101,6 +101,78 @@ function notifyError(entity: string, action: "save" | "update" | "delete", reaso
     type: "error",
     message: reason ? `Could not ${action} ${normalized}: ${reason}` : `Could not ${action} ${normalized}.`,
   });
+}
+
+function toAbsoluteSeoUrl(url: string | null | undefined) {
+  if (!url?.trim()) return null;
+  const value = url.trim();
+  if (value.startsWith("data:")) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (typeof window === "undefined") return value;
+  return value.startsWith("/") ? `${window.location.origin}${value}` : `${window.location.origin}/${value}`;
+}
+
+function SiteSeoTags({
+  settings,
+  title,
+  description,
+  image,
+  path,
+  type = "website",
+}: {
+  settings?: SiteSetting | null;
+  title?: string | null;
+  description?: string | null;
+  image?: string | null;
+  path?: string | null;
+  type?: "website" | "article";
+}) {
+  const siteName = settings?.website_name?.trim() || "Handball Federation Of Nigeria";
+  const defaultTitle = settings?.seo_title?.trim() || siteName;
+  const pageTitle = title?.trim() || defaultTitle;
+  const fullTitle =
+    title?.trim() && !pageTitle.toLowerCase().includes(siteName.toLowerCase())
+      ? `${pageTitle} | ${siteName}`
+      : pageTitle;
+  const metaDescription =
+    description?.trim() ||
+    settings?.seo_description?.trim() ||
+    "Official website of the Handball Federation Of Nigeria.";
+  const keywords = settings?.seo_keywords?.trim() || "";
+  const ogImage = toAbsoluteSeoUrl(image || settings?.seo_og_image_url || settings?.logo_url || "/nhf-logo.png");
+  const robots = settings?.seo_robots?.trim() || "index, follow";
+  const canonicalBase = (settings?.seo_canonical_url?.trim() || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/$/, "");
+  const canonicalPath = path?.startsWith("/")
+    ? path
+    : path
+      ? `/${path}`
+      : typeof window !== "undefined"
+        ? window.location.pathname
+        : "/";
+  const canonical = canonicalBase ? `${canonicalBase}${canonicalPath}` : undefined;
+  const favicon = settings?.favicon_url?.trim() || "/nhf-logo.png";
+
+  return (
+    <Helmet>
+      <html lang="en" />
+      <title>{fullTitle}</title>
+      <meta name="description" content={metaDescription} />
+      {keywords ? <meta name="keywords" content={keywords} /> : null}
+      <meta name="robots" content={robots} />
+      <link rel="icon" type="image/png" href={favicon} />
+      {canonical ? <link rel="canonical" href={canonical} /> : null}
+      <meta property="og:type" content={type} />
+      <meta property="og:site_name" content={siteName} />
+      <meta property="og:title" content={fullTitle} />
+      <meta property="og:description" content={metaDescription} />
+      {ogImage ? <meta property="og:image" content={ogImage} /> : null}
+      {canonical ? <meta property="og:url" content={canonical} /> : null}
+      <meta name="twitter:card" content={ogImage ? "summary_large_image" : "summary"} />
+      <meta name="twitter:title" content={fullTitle} />
+      <meta name="twitter:description" content={metaDescription} />
+      {ogImage ? <meta name="twitter:image" content={ogImage} /> : null}
+    </Helmet>
+  );
 }
 
 function getErrorMessage(error: unknown) {
@@ -833,6 +905,7 @@ function SiteFooter({ settings }: { settings?: SiteSetting | null }) {
 
 function PublicLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
@@ -843,6 +916,7 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
   const sponsorsFullWidth = blockWidths.sponsorsPanel !== "half";
   return (
     <div className="min-h-screen bg-[#eef2f7]">
+      <SiteSeoTags settings={settings} path={location.pathname} />
       <div className="bg-[#14532d] px-4 py-2 text-[11px] text-white md:px-10">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
           <p>Announcement: {settings?.announcement_text}</p>
@@ -996,7 +1070,6 @@ function HomePage() {
 
   return (
     <PublicLayout>
-      <Helmet><title>Handball Federation Of Nigeria</title></Helmet>
       {isVisible("showHeroArea", true) && (
         <section style={{ order: orderOf("heroArea") }}>
           <HeroBanner slides={ordered} newsSlugs={newsSlugs} />
@@ -1368,6 +1441,7 @@ function NewsDetailPage() {
   const { slug } = useParams();
   const { data: news = [] } = useQuery({ queryKey: ["news"], queryFn: getPublishedNews });
   const { data: heroSlides = [] } = useQuery({ queryKey: ["hero-slides"], queryFn: getHeroSlides });
+  const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
   const current = news.find((n) => n.slug === slug);
   if (!current) return <Navigate to="/news" replace />;
   const matchingSlide = heroSlides.find((slide) => slide.slug === current.slug);
@@ -1375,6 +1449,14 @@ function NewsDetailPage() {
 
   return (
     <PublicLayout>
+      <SiteSeoTags
+        settings={settings}
+        title={current.title}
+        description={current.summary || current.content?.slice(0, 160)}
+        image={displayImage}
+        path={`/news/${current.slug}`}
+        type="article"
+      />
       <article className="overflow-hidden rounded-2xl border border-[#d9e2ef] bg-white">
         {displayImage ? (
           <img
@@ -1781,7 +1863,7 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
           <p className="text-[11px] font-black uppercase leading-tight tracking-wide">Handball Portal</p>
         </div>
         <nav className="space-y-1 text-xs">
-          <Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin">Dashboard</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/news">News</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/players">Players</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/teams">Teams</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/fixtures">Fixtures</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/events">Events</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/league-coaches">League Coaches</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/board-members">Board Members</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/sponsors">Sponsors</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/gallery">Gallery</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/president-message">President Message</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/homepage-cms">Homepage CMS</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/social-media">Social Media</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/footer">Footer</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/settings">Settings</Link>
+          <Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin">Dashboard</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/news">News</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/players">Players</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/teams">Teams</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/fixtures">Fixtures</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/events">Events</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/league-coaches">League Coaches</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/board-members">Board Members</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/sponsors">Sponsors</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/gallery">Gallery</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/president-message">President Message</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/homepage-cms">Homepage CMS</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/social-media">Social Media</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/footer">Footer</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/seo">SEO</Link><Link className="block rounded px-3 py-2 hover:bg-[#173a6e] hover:text-white" to="/admin/settings">Settings</Link>
         </nav>
         <button onClick={() => void signOut()} className="mt-6 w-full rounded bg-[#ff7a00] px-3 py-2 text-xs font-bold text-white">Logout</button>
       </aside>
@@ -3402,6 +3484,210 @@ function AdminFooterPage() {
   );
 }
 
+function AdminSeoPage() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
+  const [ogImagePreview, setOgImagePreview] = useState<string | null>(null);
+  const [faviconPreview, setFaviconPreview] = useState<string | null>(null);
+  const form = useForm<Partial<SiteSetting>>({
+    defaultValues: {
+      seo_title: "",
+      seo_description: "",
+      seo_keywords: "",
+      seo_og_image_url: "",
+      seo_canonical_url: "",
+      seo_robots: "index, follow",
+      favicon_url: "",
+      slug: "website-settings",
+      status: "published",
+      featured: true,
+    },
+  });
+
+  useEffect(() => {
+    if (!data) return;
+    form.reset({
+      seo_title: data.seo_title ?? "",
+      seo_description: data.seo_description ?? "",
+      seo_keywords: data.seo_keywords ?? "",
+      seo_og_image_url: data.seo_og_image_url ?? "",
+      seo_canonical_url: data.seo_canonical_url ?? "",
+      seo_robots: data.seo_robots ?? "index, follow",
+      favicon_url: data.favicon_url ?? "",
+      slug: data.slug ?? "website-settings",
+      status: data.status ?? "published",
+      featured: data.featured ?? true,
+    });
+    setOgImagePreview(data.seo_og_image_url ?? null);
+    setFaviconPreview(data.favicon_url ?? null);
+  }, [data, form]);
+
+  const mutation = useMutation({
+    mutationFn: upsertSettings,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      notifySuccess("SEO settings");
+    },
+    onError: handleMutationError("SEO settings", "save"),
+  });
+
+  const titleValue = form.watch("seo_title") || "";
+  const descriptionValue = form.watch("seo_description") || "";
+
+  return (
+    <AdminLayout>
+      <h1 className="text-2xl font-bold text-navy">SEO Metadata</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        Control how the site appears in Google, Bing, and social media previews (title, description, keywords, Open Graph image).
+      </p>
+      <form
+        className="mt-4 grid gap-4 rounded-xl bg-white p-4"
+        onSubmit={form.handleSubmit(async (values) => {
+          await mutation.mutateAsync({
+            seo_title: values.seo_title?.trim() || null,
+            seo_description: values.seo_description?.trim() || null,
+            seo_keywords: values.seo_keywords?.trim() || null,
+            seo_og_image_url: (ogImagePreview ?? values.seo_og_image_url)?.trim() || null,
+            seo_canonical_url: values.seo_canonical_url?.trim() || null,
+            seo_robots: values.seo_robots?.trim() || "index, follow",
+            favicon_url: (faviconPreview ?? values.favicon_url)?.trim() || null,
+            slug: values.slug || "website-settings",
+            status: values.status ?? "published",
+            featured: values.featured ?? true,
+          });
+        })}
+      >
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">SEO Title</label>
+          <input
+            className="w-full rounded border p-2"
+            maxLength={70}
+            placeholder="Handball Federation Of Nigeria"
+            {...form.register("seo_title")}
+          />
+          <p className="mt-1 text-xs text-slate-500">{titleValue.length}/70 characters · appears in browser tabs and search results</p>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Meta Description</label>
+          <textarea
+            className="w-full rounded border p-2"
+            rows={3}
+            maxLength={160}
+            placeholder="Official website of the Handball Federation Of Nigeria — news, fixtures, teams, and more."
+            {...form.register("seo_description")}
+          />
+          <p className="mt-1 text-xs text-slate-500">{descriptionValue.length}/160 characters · Google snippet text</p>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Keywords</label>
+          <input
+            className="w-full rounded border p-2"
+            placeholder="handball nigeria, NHF, handball fixtures, nigeria handball federation"
+            {...form.register("seo_keywords")}
+          />
+          <p className="mt-1 text-xs text-slate-500">Comma-separated keywords related to the federation</p>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Canonical Site URL</label>
+          <input
+            className="w-full rounded border p-2"
+            placeholder="https://your-domain.com"
+            {...form.register("seo_canonical_url")}
+          />
+          <p className="mt-1 text-xs text-slate-500">Preferred public domain (no trailing slash). Used for canonical and Open Graph URLs.</p>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Robots Directive</label>
+          <select className="w-full rounded border p-2" {...form.register("seo_robots")}>
+            <option value="index, follow">Index, Follow (recommended)</option>
+            <option value="noindex, follow">Noindex, Follow</option>
+            <option value="index, nofollow">Index, Nofollow</option>
+            <option value="noindex, nofollow">Noindex, Nofollow</option>
+          </select>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Open Graph Image URL</label>
+            <input
+              className="w-full rounded border p-2"
+              placeholder="https://.../share-image.jpg"
+              value={ogImagePreview?.startsWith("data:") ? "" : (ogImagePreview ?? "")}
+              onChange={(e) => {
+                setOgImagePreview(e.target.value);
+                form.setValue("seo_og_image_url", e.target.value);
+              }}
+            />
+            <input
+              type="file"
+              accept="image/*"
+              className="mt-2 w-full text-xs"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                void compressImageFile(file, 1200).then((dataUrl) => {
+                  setOgImagePreview(dataUrl);
+                  form.setValue("seo_og_image_url", dataUrl);
+                });
+              }}
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Prefer a public https image URL (1200×630 recommended) so Facebook/X/Google can fetch it.
+            </p>
+            {ogImagePreview ? (
+              <img src={ogImagePreview} alt="OG preview" className="mt-2 h-28 w-full rounded border object-cover" />
+            ) : null}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Favicon</label>
+            <input
+              className="w-full rounded border p-2"
+              placeholder="https://.../favicon.png or leave blank for logo"
+              value={faviconPreview?.startsWith("data:") ? "" : (faviconPreview ?? "")}
+              onChange={(e) => {
+                setFaviconPreview(e.target.value);
+                form.setValue("favicon_url", e.target.value);
+              }}
+            />
+            <input
+              type="file"
+              accept="image/*"
+              className="mt-2 w-full text-xs"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                void compressImageFile(file, 128).then((dataUrl) => {
+                  setFaviconPreview(dataUrl);
+                  form.setValue("favicon_url", dataUrl);
+                });
+              }}
+            />
+            {faviconPreview ? (
+              <img src={faviconPreview} alt="Favicon preview" className="mt-2 h-12 w-12 rounded border object-contain" />
+            ) : null}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+          <p className="font-semibold text-[#0a2348]">Search preview</p>
+          <p className="mt-2 text-[#1a0dab]">{titleValue || "Handball Federation Of Nigeria"}</p>
+          <p className="text-xs text-[#006621]">{form.watch("seo_canonical_url") || "https://your-domain.com"}</p>
+          <p className="mt-1 text-slate-600">{descriptionValue || "Your meta description will appear here."}</p>
+        </div>
+
+        <button className="rounded bg-navy px-4 py-2 text-white" disabled={mutation.isPending}>
+          {mutation.isPending ? "Saving..." : "Save SEO Settings"}
+        </button>
+      </form>
+    </AdminLayout>
+  );
+}
+
 function AdminSettingsPage() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
@@ -3443,7 +3729,7 @@ function AdminSettingsPage() {
           <input className="rounded border p-2" placeholder="Primary Color" {...form.register("primary_color")} />
           <input className="rounded border p-2" placeholder="Secondary Color" {...form.register("secondary_color")} />
         </div>
-        <p className="text-xs text-slate-500">Footer content is managed in Admin &gt; Footer.</p>
+        <p className="text-xs text-slate-500">Footer content is managed in Admin &gt; Footer. SEO metadata is managed in Admin &gt; SEO.</p>
         <button className="rounded bg-navy px-4 py-2 text-white">Save Settings</button>
       </form>
     </AdminLayout>
@@ -3891,6 +4177,7 @@ function App() {
         <Route path="/admin/homepage-cms" element={<ProtectedRoute><AdminHomepageCmsPage /></ProtectedRoute>} />
         <Route path="/admin/footer" element={<ProtectedRoute><AdminFooterPage /></ProtectedRoute>} />
         <Route path="/admin/social-media" element={<ProtectedRoute><AdminSocialMediaPage /></ProtectedRoute>} />
+        <Route path="/admin/seo" element={<ProtectedRoute><AdminSeoPage /></ProtectedRoute>} />
         <Route path="/admin/settings" element={<ProtectedRoute><AdminSettingsPage /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

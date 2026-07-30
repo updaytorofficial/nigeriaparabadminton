@@ -85,6 +85,12 @@ export interface SiteSetting extends BaseModel {
   youtube_url: string | null;
   linkedin_url: string | null;
   homepage_layout: string | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  seo_keywords: string | null;
+  seo_og_image_url: string | null;
+  seo_canonical_url: string | null;
+  seo_robots: string | null;
 }
 
 export interface HeroSlide extends News {}

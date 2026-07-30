@@ -1,7 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteLeagueRegistration, getAllLeagueRegistrations, LEAGUE_SEASON } from "../../lib/leagueApi";
+import {
+  deleteLeagueRegistration,
+  getAllLeagueRegistrations,
+  getRosterOfficials,
+  getRosterPlayers,
+  LEAGUE_SEASON,
+} from "../../lib/leagueApi";
+import { downloadClubTeamListPdf } from "../../lib/leaguePdf";
+import type { LeagueRegistration } from "../../types/league";
 
 export function AdminLeagueCoachesPage() {
   const qc = useQueryClient();
@@ -11,6 +19,7 @@ export function AdminLeagueCoachesPage() {
   });
   const [feedback, setFeedback] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const deleteMutation = useMutation({
     mutationFn: deleteLeagueRegistration,
@@ -27,11 +36,28 @@ export function AdminLeagueCoachesPage() {
     },
   });
 
+  const handleDownloadPdf = async (registration: LeagueRegistration) => {
+    setDownloadingId(registration.id);
+    setFeedback(null);
+    try {
+      const [players, officials] = await Promise.all([
+        getRosterPlayers(registration.id),
+        getRosterOfficials(registration.id),
+      ]);
+      await downloadClubTeamListPdf({ registration, players, officials });
+      setFeedback(`PDF downloaded for ${registration.club?.name ?? "club"}.`);
+    } catch (error: unknown) {
+      setFeedback(error instanceof Error ? error.message : "Could not download PDF.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   return (
     <div>
       <h1 className="text-2xl font-bold text-navy">League Coach Registrations</h1>
       <p className="mt-1 text-sm text-slate-600">
-        View all registered clubs for {LEAGUE_SEASON}. Open a coach dashboard to review or manage their team list. Deleting a registration frees the club for another coach.
+        View all registered clubs for {LEAGUE_SEASON}. Download each club team list as PDF, open a coach dashboard, or delete a registration to free the club.
       </p>
       <div className="mt-4 rounded-xl bg-white p-4 text-sm text-slate-600">
         Coaches can register at <Link to="/coach/register" className="font-semibold text-[#14532d]">/coach/register</Link>.
@@ -58,6 +84,14 @@ export function AdminLeagueCoachesPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="rounded bg-[#0a2348] px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
+                disabled={downloadingId === registration.id}
+                onClick={() => void handleDownloadPdf(registration)}
+              >
+                {downloadingId === registration.id ? "Preparing PDF..." : "Download PDF"}
+              </button>
               <Link to={`/coach/dashboard/${registration.id}`} className="rounded bg-[#14532d] px-4 py-2 text-sm font-bold text-white">
                 Open Coach Dashboard
               </Link>
