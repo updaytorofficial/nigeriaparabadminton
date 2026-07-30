@@ -1272,28 +1272,28 @@ export async function getEvents() {
 
 export async function getUpcomingEvents(limit = 6) {
   const events = await getEvents();
-  const active = events
-    .filter(isUpcomingEvent)
-    .sort((a, b) => eventStartMs(a) - eventStartMs(b));
-  const featuredActive = active.filter((item) => item.featured);
-  const activeSource = featuredActive.length ? featuredActive : active;
+  const byFeaturedThenStart = (a: Event, b: Event) => {
+    if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
+    return eventStartMs(a) - eventStartMs(b);
+  };
 
+  // Keep upcoming and ongoing separate so a featured ongoing event never hides upcoming ones.
+  const ongoing = events
+    .filter((item) => getEventTimingStatus(item) === "ongoing")
+    .sort(byFeaturedThenStart);
+  const upcoming = events
+    .filter((item) => getEventTimingStatus(item) === "upcoming")
+    .sort(byFeaturedThenStart);
   const past = events
     .filter((item) => getEventTimingStatus(item) === "past")
-    .sort((a, b) => eventEndMs(b) - eventEndMs(a));
-  const featuredPast = past.filter((item) => item.featured);
-  const pastSource = featuredPast.length ? featuredPast : past;
+    .sort((a, b) => {
+      if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
+      return eventEndMs(b) - eventEndMs(a);
+    });
 
-  // Show upcoming/ongoing first, then recent past events on the homepage.
-  const combined: Event[] = [];
-  const seen = new Set<string>();
-  for (const event of [...activeSource, ...pastSource]) {
-    if (seen.has(event.id)) continue;
-    seen.add(event.id);
-    combined.push(event);
-    if (combined.length >= limit) break;
-  }
-  return combined;
+  const active = [...ongoing, ...upcoming];
+  const pastSlots = Math.max(3, limit - active.length);
+  return [...active, ...past.slice(0, pastSlots)];
 }
 
 export async function getAllEvents() {

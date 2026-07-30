@@ -52,12 +52,10 @@ import {
   normalizeSocialUrl,
   socialUrlToHandle,
   isActiveSocialUrl,
-  isUpcomingEvent,
   getEventTimingStatus,
   seedSampleTeams,
   subscribeNewsletter,
   getTeams,
-  getUpcomingEvents,
   updateBoardMember,
   updateEvent,
   updateFixture,
@@ -595,7 +593,6 @@ function EventCountdown({ target }: { target: string | null }) {
 }
 
 function UpcomingEventsSection() {
-  const { data: homepageEvents = [] } = useQuery({ queryKey: ["upcoming-events"], queryFn: () => getUpcomingEvents(6) });
   const { data: allEvents = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
   const calendarMonth = useMemo(() => new Date(), []);
   const monthLabel = calendarMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -605,10 +602,31 @@ function UpcomingEventsSection() {
     [allEvents, calendarMonth],
   );
   const today = useMemo(() => new Date(), []);
-  const activeEvents = homepageEvents.filter((event) => isUpcomingEvent(event));
-  const pastEvents = homepageEvents.filter((event) => getEventTimingStatus(event) === "past");
+  const ongoingEvents = useMemo(
+    () =>
+      allEvents
+        .filter((event) => getEventTimingStatus(event) === "ongoing")
+        .sort((a, b) => new Date(a.published_at ?? a.created_at).getTime() - new Date(b.published_at ?? b.created_at).getTime()),
+    [allEvents],
+  );
+  const upcomingOnlyEvents = useMemo(
+    () =>
+      allEvents
+        .filter((event) => getEventTimingStatus(event) === "upcoming")
+        .sort((a, b) => new Date(a.published_at ?? a.created_at).getTime() - new Date(b.published_at ?? b.created_at).getTime()),
+    [allEvents],
+  );
+  const activeEvents = useMemo(() => [...ongoingEvents, ...upcomingOnlyEvents], [ongoingEvents, upcomingOnlyEvents]);
+  const pastEvents = useMemo(
+    () =>
+      allEvents
+        .filter((event) => getEventTimingStatus(event) === "past")
+        .sort((a, b) => new Date(b.published_at ?? b.created_at).getTime() - new Date(a.published_at ?? a.created_at).getTime())
+        .slice(0, 3),
+    [allEvents],
+  );
 
-  if (!homepageEvents.length && !allEvents.length) return null;
+  if (!activeEvents.length && !pastEvents.length && !allEvents.length) return null;
 
   const renderEventCard = (event: FederationEvent) => {
     const start = formatEventDayMonth(event.published_at ?? event.created_at);
@@ -655,10 +673,17 @@ function UpcomingEventsSection() {
             </Link>
           </div>
 
-          {activeEvents.length ? (
+          {ongoingEvents.length ? (
             <div>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#166534]">Upcoming & Ongoing</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{activeEvents.map(renderEventCard)}</div>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-700">Ongoing</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{ongoingEvents.map(renderEventCard)}</div>
+            </div>
+          ) : null}
+
+          {upcomingOnlyEvents.length ? (
+            <div className={ongoingEvents.length ? "mt-5" : undefined}>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#166534]">Upcoming</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{upcomingOnlyEvents.map(renderEventCard)}</div>
             </div>
           ) : null}
 
@@ -669,7 +694,7 @@ function UpcomingEventsSection() {
             </div>
           ) : null}
 
-          {!homepageEvents.length ? (
+          {!activeEvents.length && !pastEvents.length ? (
             <p className="rounded-xl border border-dashed border-[#86efac] bg-white/50 p-4 text-sm text-[#166534]">
               No events scheduled yet. Check back soon.
             </p>
