@@ -595,7 +595,7 @@ function EventCountdown({ target }: { target: string | null }) {
 }
 
 function UpcomingEventsSection() {
-  const { data: homepageEvents = [] } = useQuery({ queryKey: ["upcoming-events"], queryFn: () => getUpcomingEvents(3) });
+  const { data: homepageEvents = [] } = useQuery({ queryKey: ["upcoming-events"], queryFn: () => getUpcomingEvents(6) });
   const { data: allEvents = [] } = useQuery({ queryKey: ["events"], queryFn: getEvents });
   const calendarMonth = useMemo(() => new Date(), []);
   const monthLabel = calendarMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -605,62 +605,75 @@ function UpcomingEventsSection() {
     [allEvents, calendarMonth],
   );
   const today = useMemo(() => new Date(), []);
-  const hasActive = homepageEvents.some((event) => isUpcomingEvent(event));
-  const sectionTitle = hasActive ? "Upcoming Events" : "Events";
+  const activeEvents = homepageEvents.filter((event) => isUpcomingEvent(event));
+  const pastEvents = homepageEvents.filter((event) => getEventTimingStatus(event) === "past");
 
   if (!homepageEvents.length && !allEvents.length) return null;
+
+  const renderEventCard = (event: FederationEvent) => {
+    const start = formatEventDayMonth(event.published_at ?? event.created_at);
+    const end = formatEventDayMonth(event.event_end_at ?? event.published_at ?? event.created_at);
+    const status = getEventTimingStatus(event);
+    return (
+      <Link key={event.id} to={`/events/${event.slug}`} className="group rounded-xl border border-[#86efac] bg-white/55 p-3 transition hover:bg-white/75">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            {event.category || "Event"}
+          </p>
+          <span className={`inline-flex rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(status)}`}>
+            {eventStatusLabel(status)}
+          </span>
+        </div>
+        {event.featured_image_url ? (
+          <img src={event.featured_image_url} alt={event.title} className="mt-3 h-24 w-full rounded-lg object-cover" loading="lazy" />
+        ) : null}
+        <div className="mt-3 flex items-end gap-2">
+          <div>
+            <p className="text-4xl font-light leading-none text-[#14532d]">{start.day}</p>
+            <p className="text-xs uppercase text-[#166534]/80">{start.month}</p>
+          </div>
+          <p className="pb-2 text-xl text-[#166534]/50">/</p>
+          <div>
+            <p className="text-4xl font-light leading-none text-[#14532d]">{end.day}</p>
+            <p className="text-xs uppercase text-[#166534]/80">{end.month}</p>
+          </div>
+        </div>
+        <p className="mt-3 line-clamp-2 text-sm font-semibold leading-5 text-[#14532d]">{event.title}</p>
+        <p className="mt-2 text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
+      </Link>
+    );
+  };
 
   return (
     <section className="mt-4 overflow-hidden rounded-2xl border border-[#86efac] bg-[linear-gradient(135deg,#dcfce7_0%,#bbf7d0_45%,#86efac_100%)] text-[#14532d] shadow-[0_16px_40px_-20px_rgba(34,197,94,0.35)]">
       <div className="grid gap-4 p-4 md:grid-cols-[1fr_auto] md:p-6">
         <div>
           <div className="mb-4 flex items-center justify-between">
-            <p className="text-sm font-bold uppercase tracking-[0.12em] text-[#14532d]">{sectionTitle}</p>
+            <p className="text-sm font-bold uppercase tracking-[0.12em] text-[#14532d]">Events</p>
             <Link to="/events" className="text-xs font-bold uppercase tracking-wide text-[#b45309] hover:text-[#d97706]">
               Full Events
             </Link>
           </div>
-          {homepageEvents.length ? (
-            <div className="grid gap-4 md:grid-cols-3">
-              {homepageEvents.map((event) => {
-                const start = formatEventDayMonth(event.published_at ?? event.created_at);
-                const end = formatEventDayMonth(event.event_end_at ?? event.published_at ?? event.created_at);
-                const status = getEventTimingStatus(event);
-                return (
-                  <Link key={event.id} to={`/events/${event.slug}`} className="group rounded-xl border border-[#86efac] bg-white/55 p-3 transition hover:bg-white/75">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="inline-flex rounded-sm bg-[#f59f00] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                        {event.category || "Event"}
-                      </p>
-                      <span className={`inline-flex rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${eventStatusBadgeClass(status)}`}>
-                        {eventStatusLabel(status)}
-                      </span>
-                    </div>
-                    {event.featured_image_url ? (
-                      <img src={event.featured_image_url} alt={event.title} className="mt-3 h-24 w-full rounded-lg object-cover" loading="lazy" />
-                    ) : null}
-                    <div className="mt-3 flex items-end gap-2">
-                      <div>
-                        <p className="text-4xl font-light leading-none text-[#14532d]">{start.day}</p>
-                        <p className="text-xs uppercase text-[#166534]/80">{start.month}</p>
-                      </div>
-                      <p className="pb-2 text-xl text-[#166534]/50">/</p>
-                      <div>
-                        <p className="text-4xl font-light leading-none text-[#14532d]">{end.day}</p>
-                        <p className="text-xs uppercase text-[#166534]/80">{end.month}</p>
-                      </div>
-                    </div>
-                    <p className="mt-3 line-clamp-2 text-sm font-semibold leading-5 text-[#14532d]">{event.title}</p>
-                    <p className="mt-2 text-xs text-[#166534]/85">📍 {event.venue || event.summary || "Venue TBA"}</p>
-                  </Link>
-                );
-              })}
+
+          {activeEvents.length ? (
+            <div>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#166534]">Upcoming & Ongoing</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{activeEvents.map(renderEventCard)}</div>
             </div>
-          ) : (
+          ) : null}
+
+          {pastEvents.length ? (
+            <div className={activeEvents.length ? "mt-5" : undefined}>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-600">Past Events</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{pastEvents.map(renderEventCard)}</div>
+            </div>
+          ) : null}
+
+          {!homepageEvents.length ? (
             <p className="rounded-xl border border-dashed border-[#86efac] bg-white/50 p-4 text-sm text-[#166534]">
               No events scheduled yet. Check back soon.
             </p>
-          )}
+          ) : null}
         </div>
         <aside className="rounded-xl border border-[#86efac] bg-white/50 p-4 md:w-[280px]">
           <p className="text-center text-sm font-semibold text-[#14532d]">{monthLabel}</p>
