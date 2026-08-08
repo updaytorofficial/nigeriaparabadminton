@@ -3,15 +3,21 @@
 @tailwind utilities;
 
 :root {
-  --brand-primary: #1b7f3a;
-  --brand-primary-dark: #14532d;
-  --brand-secondary: #f59f00;
+  /* Nigeria Parabadminton Federation — logo greens + ink */
+  --brand-primary: #008751;
+  --brand-primary-dark: #006b3f;
+  --brand-primary-deep: #004d2c;
+  --brand-primary-soft: #e8f5ee;
+  --brand-ink: #0f172a;
+  --brand-accent: #c4a035;
+  --brand-surface: #f5f9f6;
+  --brand-border: #d4e8dc;
 }
 
 body {
   margin: 0;
-  background: #f8fafc;
-  color: #1e293b;
+  background: var(--brand-surface);
+  color: #334155;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -23,57 +29,73 @@ body {
 .glass {
   border-radius: 1rem;
   border: 1px solid rgba(255, 255, 255, 0.4);
-  background: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(10px);
-  box-shadow: 0 8px 30px rgba(11, 31, 58, 0.15);
+  box-shadow: 0 8px 30px rgba(0, 77, 44, 0.12);
 }
 
 .hero-swiper .swiper-button-prev,
 .hero-swiper .swiper-button-next {
-  width: 44px;
-  height: 44px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  backdrop-filter: blur(8px);
+  width: 48px;
+  height: 48px;
+  margin-top: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
   color: #fff;
-  transition: background 0.2s ease, transform 0.2s ease;
+  transition: color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .hero-swiper .swiper-button-prev:hover,
 .hero-swiper .swiper-button-next:hover {
-  background: color-mix(in srgb, var(--brand-secondary) 90%, transparent);
-  border-color: var(--brand-secondary);
+  color: var(--brand-primary);
+  transform: scale(1.08);
 }
 
 .hero-swiper .swiper-button-prev::after,
 .hero-swiper .swiper-button-next::after {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 28px;
+  font-weight: 300;
 }
 
 .hero-swiper .swiper-button-prev {
-  left: 16px;
+  left: 12px;
 }
 
 .hero-swiper .swiper-button-next {
-  right: 16px;
+  right: 12px;
+}
+
+@media (min-width: 768px) {
+  .hero-swiper .swiper-button-prev {
+    left: 20px;
+  }
+
+  .hero-swiper .swiper-button-next {
+    right: 20px;
+  }
+
+  .hero-swiper .swiper-button-prev::after,
+  .hero-swiper .swiper-button-next::after {
+    font-size: 36px;
+  }
 }
 
 .hero-swiper .swiper-pagination-bullet {
-  width: 8px;
-  height: 8px;
+  width: 32px;
+  height: 3px;
+  border-radius: 1px;
   background: rgba(255, 255, 255, 0.45);
   opacity: 1;
-  transition: width 0.25s ease, background 0.25s ease;
+  transition: background 0.25s ease, opacity 0.25s ease;
 }
 
 .hero-swiper .swiper-pagination-bullet-active {
-  width: 28px;
-  border-radius: 9999px;
-  background: var(--brand-secondary);
+  width: 32px;
+  border-radius: 1px;
+  background: var(--brand-primary);
 }
 
 .hero-swiper .swiper-pagination {
-  bottom: 20px !important;
+  bottom: 22px !important;
 }

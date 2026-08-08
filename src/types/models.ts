@@ -28,10 +28,16 @@ export interface PresidentMessage extends BaseModel {
   button_link: string;
 }
 
+export type ParaSportClass = "WH1" | "WH2" | "SL3" | "SL4" | "SU5" | "SH6";
+export type DominantHand = "Right" | "Left";
+export type ParaEventType = "Singles" | "Doubles" | "Mixed Doubles";
+export type NationalTeamStatus = "Active" | "Reserve" | "Former" | "Prospect" | "Not Applicable";
+
 export interface Player extends BaseModel {
   full_name: string;
   nickname: string | null;
   jersey_number: number | null;
+  /** Legacy field — mirrors sport_class for older UI. */
   position: string;
   club: string;
   state: string;
@@ -39,6 +45,31 @@ export interface Player extends BaseModel {
   date_of_birth: string | null;
   biography: string | null;
   profile_photo_url: string | null;
+  /** Para badminton sport class: WH1, WH2, SL3, SL4, SU5, SH6 */
+  sport_class: ParaSportClass | string | null;
+  dominant_hand: DominantHand | string | null;
+  year_started: number | null;
+  /** Comma-separated or array of Singles / Doubles / Mixed Doubles */
+  events: string | null;
+  doubles_partner: string | null;
+  national_team_status: NationalTeamStatus | string | null;
+  national_ranking: string | null;
+  international_ranking: string | null;
+  matches_played: number | null;
+  matches_won: number | null;
+  matches_lost: number | null;
+  win_percentage: number | null;
+  singles_record: string | null;
+  doubles_record: string | null;
+  ranking_points: number | null;
+  achievements: string | null;
+  gold_medals: number | null;
+  silver_medals: number | null;
+  bronze_medals: number | null;
+  major_championships: string | null;
+  best_national_ranking: string | null;
+  best_international_ranking: string | null;
+  notable_achievements: string | null;
 }
 
 export interface Team extends BaseModel {

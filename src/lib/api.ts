@@ -18,7 +18,7 @@ const fallbackNews: News[] = [
     content: "Full rich-text article body goes here.",
     category: "League",
     featured_image_url: null,
-    author: "HFN Media",
+    author: "NPBF Media",
     published_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -32,10 +32,10 @@ const fallbackPresidentMessage: PresidentMessage = {
   id: "president-1",
   slug: "president-message",
   president_name: "John Doe",
-  position: "Handball Federation Of Nigeria President",
+  position: "Nigeria Parabadminton Federation President",
   photo_url: null,
   message:
-    "It is with great pride and honor that I welcome you to our official platform. Together, let's continue to grow handball and inspire the next generation of champions.",
+    "It is with great pride and honor that I welcome you to our official platform. Together, let's continue to grow para badminton and inspire the next generation of champions.",
   signature_url: null,
   button_text: "Read More",
   button_link: "/president-message",
@@ -76,27 +76,27 @@ const DEFAULT_FOOTER_QUICK_LINKS = [
 const fallbackSettings: SiteSetting = {
   id: "settings-1",
   slug: "website-settings",
-  website_name: "Handball Federation Of Nigeria",
-  logo_url: null,
-  favicon_url: null,
-  primary_color: "#0B1F3A",
-  secondary_color: "#FF7A00",
+  website_name: "Nigeria Parabadminton Federation",
+  logo_url: "/npbf-logo.png",
+  favicon_url: "/npbf-logo.png",
+  primary_color: "#008751",
+  secondary_color: "#004D2C",
   email: "info@federation.com",
   phone: "+234 123 456 7890",
-  address: "123 Handball Street",
+  address: "Abuja, Nigeria",
   footer_text: null,
-  footer_about_text: "The Handball Federation Of Nigeria is dedicated to promoting handball at all levels across the country.",
+  footer_about_text: "The Nigeria Parabadminton Federation is dedicated to promoting para badminton at all levels across the country.",
   footer_quick_links: JSON.stringify(DEFAULT_FOOTER_QUICK_LINKS),
-  announcement_text: "National Handball Championship 2024 will start from 15th June. Register your team now!",
+  announcement_text: "Welcome to the official website of the Nigeria Parabadminton Federation.",
   facebook_url: null,
   twitter_url: null,
   instagram_url: null,
   youtube_url: null,
   linkedin_url: null,
-  seo_title: "Handball Federation Of Nigeria",
+  seo_title: "Nigeria Parabadminton Federation",
   seo_description:
-    "Official website of the Handball Federation Of Nigeria — news, fixtures, teams, players, and national handball updates.",
-  seo_keywords: "handball nigeria, nigeria handball federation, NHF, handball fixtures, handball news",
+    "Official website of the Nigeria Parabadminton Federation — news, fixtures, teams, players, and national para badminton updates.",
+  seo_keywords: "nigeria para badminton, nigeria parabadminton federation, NPBF, para badminton fixtures, para badminton news",
   seo_og_image_url: null,
   seo_canonical_url: null,
   seo_robots: "index, follow",
@@ -311,7 +311,7 @@ export function runLocalHeroSlidesToNewsMigration() {
       content: slide.content ?? slide.summary ?? "",
       category: slide.category ?? "Featured",
       featured_image_url: slide.featured_image_url ?? null,
-      author: slide.author ?? "HFN Media",
+      author: slide.author ?? "NPBF Media",
       published_at: slide.published_at ?? slide.created_at ?? now,
       created_at: slide.created_at ?? now,
       updated_at: now,
@@ -359,6 +359,30 @@ export async function getPlayers() {
     .order("full_name");
   if (error) throw error;
   return (data ?? []) as Player[];
+}
+
+export async function getPublishedPlayers() {
+  if (!supabase) return [] as Player[];
+  const { data, error } = await supabase
+    .from("players")
+    .select("*")
+    .eq("status", "published")
+    .order("full_name");
+  if (error) throw error;
+  return (data ?? []) as Player[];
+}
+
+export async function getPlayerBySlug(slug: string) {
+  if (!supabase || !slug.trim()) return null;
+  const normalized = decodeURIComponent(slug.trim());
+  const { data, error } = await supabase
+    .from("players")
+    .select("*")
+    .eq("slug", normalized)
+    .eq("status", "published")
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Player | null) ?? null;
 }
 
 export async function getTeams() {
@@ -448,7 +472,7 @@ export async function createHeroSlide(payload: Partial<HeroSlide>) {
       content: payload.content ?? "",
       category: payload.category ?? "Featured",
       featured_image_url: payload.featured_image_url ?? null,
-      author: payload.author ?? "HFN Media",
+      author: payload.author ?? "NPBF Media",
       published_at: payload.published_at ?? new Date().toISOString(),
       ...payload,
     };
@@ -496,7 +520,7 @@ export async function createNews(payload: Partial<News>) {
     summary: payload.summary.trim(),
     content: payload.content.trim(),
     category: payload.category?.trim() || "General",
-    author: payload.author?.trim() || "HFN Media",
+    author: payload.author?.trim() || "NPBF Media",
     slug: payload.slug?.trim() || slugify(payload.title),
     status: payload.status ?? "draft",
   };
@@ -511,7 +535,7 @@ export async function createNews(payload: Partial<News>) {
       content: normalized.content ?? normalized.summary ?? "",
       category: normalized.category ?? "General",
       featured_image_url: normalized.featured_image_url ?? null,
-      author: normalized.author ?? "HFN Media",
+      author: normalized.author ?? "NPBF Media",
       published_at: normalized.published_at ?? now,
       created_at: now,
       updated_at: now,
@@ -559,18 +583,53 @@ export async function deleteNews(id: string) {
 
 export async function createPlayer(payload: Partial<Player>) {
   if (!payload.full_name?.trim()) throw new Error("Full name is required.");
-  if (!payload.position?.trim()) throw new Error("Position is required.");
-  if (!payload.club?.trim()) throw new Error("Club is required.");
-  if (!payload.state?.trim()) throw new Error("State is required.");
+  if (!payload.state?.trim()) throw new Error("State represented is required.");
+  const sportClass = payload.sport_class?.trim() || payload.position?.trim() || "";
+  if (!sportClass) throw new Error("Para badminton sport class is required.");
+
+  const matchesPlayed = Number(payload.matches_played ?? 0);
+  const matchesWon = Number(payload.matches_won ?? 0);
+  const matchesLost = Number(payload.matches_lost ?? 0);
+  const computedWinPct =
+    matchesPlayed > 0 ? Number(((matchesWon / matchesPlayed) * 100).toFixed(2)) : Number(payload.win_percentage ?? 0);
+
   const normalized: Partial<Player> = {
     ...payload,
     full_name: payload.full_name.trim(),
-    position: payload.position.trim(),
-    club: payload.club.trim(),
+    sport_class: sportClass,
+    position: sportClass,
+    club: payload.club?.trim() || "",
     state: payload.state.trim(),
     nationality: payload.nationality?.trim() || "Nigeria",
+    dominant_hand: payload.dominant_hand?.trim() || null,
+    year_started: payload.year_started != null && payload.year_started !== ("" as unknown as number)
+      ? Number(payload.year_started)
+      : null,
+    events: payload.events?.trim() || null,
+    doubles_partner: payload.doubles_partner?.trim() || null,
+    national_team_status: payload.national_team_status?.trim() || null,
+    national_ranking: payload.national_ranking?.trim() || null,
+    international_ranking: payload.international_ranking?.trim() || null,
+    matches_played: matchesPlayed,
+    matches_won: matchesWon,
+    matches_lost: matchesLost,
+    win_percentage: computedWinPct,
+    singles_record: payload.singles_record?.trim() || null,
+    doubles_record: payload.doubles_record?.trim() || null,
+    ranking_points: Number(payload.ranking_points ?? 0),
+    achievements: payload.achievements?.trim() || null,
+    gold_medals: Number(payload.gold_medals ?? 0),
+    silver_medals: Number(payload.silver_medals ?? 0),
+    bronze_medals: Number(payload.bronze_medals ?? 0),
+    major_championships: payload.major_championships?.trim() || null,
+    best_national_ranking: payload.best_national_ranking?.trim() || null,
+    best_international_ranking: payload.best_international_ranking?.trim() || null,
+    notable_achievements: payload.notable_achievements?.trim() || null,
+    biography: payload.biography?.trim() || null,
+    profile_photo_url: payload.profile_photo_url ?? null,
     slug: payload.slug?.trim() || slugify(payload.full_name),
     status: payload.status ?? "published",
+    featured: payload.featured ?? false,
   };
   if (!supabase) throw new Error("Supabase is not configured.");
   const { data, error } = await supabase.from("players").insert(normalized).select("*").single();
@@ -580,10 +639,34 @@ export async function createPlayer(payload: Partial<Player>) {
 
 export async function updatePlayer(id: string, payload: Partial<Player>) {
   if (!supabase) throw new Error("Supabase is not configured.");
+
+  const sportClass = payload.sport_class?.trim() || payload.position?.trim();
+  const matchesPlayed = payload.matches_played != null ? Number(payload.matches_played) : undefined;
+  const matchesWon = payload.matches_won != null ? Number(payload.matches_won) : undefined;
+  const matchesLost = payload.matches_lost != null ? Number(payload.matches_lost) : undefined;
+  const computedWinPct =
+    matchesPlayed != null && matchesWon != null && matchesPlayed > 0
+      ? Number(((matchesWon / matchesPlayed) * 100).toFixed(2))
+      : payload.win_percentage != null
+        ? Number(payload.win_percentage)
+        : undefined;
+
   const normalized: Partial<Player> = {
     ...payload,
     updated_at: new Date().toISOString(),
     ...(payload.full_name ? { slug: payload.slug?.trim() || slugify(payload.full_name) } : {}),
+    ...(sportClass ? { sport_class: sportClass, position: sportClass } : {}),
+    ...(matchesPlayed != null ? { matches_played: matchesPlayed } : {}),
+    ...(matchesWon != null ? { matches_won: matchesWon } : {}),
+    ...(matchesLost != null ? { matches_lost: matchesLost } : {}),
+    ...(computedWinPct != null ? { win_percentage: computedWinPct } : {}),
+    ...(payload.ranking_points != null ? { ranking_points: Number(payload.ranking_points) } : {}),
+    ...(payload.gold_medals != null ? { gold_medals: Number(payload.gold_medals) } : {}),
+    ...(payload.silver_medals != null ? { silver_medals: Number(payload.silver_medals) } : {}),
+    ...(payload.bronze_medals != null ? { bronze_medals: Number(payload.bronze_medals) } : {}),
+    ...(payload.year_started != null && String(payload.year_started).trim() !== ""
+      ? { year_started: Number(payload.year_started) }
+      : {}),
   };
   const { data, error } = await supabase.from("players").update(normalized).eq("id", id).select("*").single();
   if (error) throw error;
@@ -740,8 +823,8 @@ export async function upsertSettings(payload: Partial<SiteSetting>) {
     slug: merged.slug || "website-settings",
     logo_url: merged.logo_url ?? null,
     favicon_url: merged.favicon_url ?? null,
-    primary_color: merged.primary_color ?? "#0B1F3A",
-    secondary_color: merged.secondary_color ?? "#FF7A00",
+    primary_color: merged.primary_color ?? "#008751",
+    secondary_color: merged.secondary_color ?? "#004D2C",
     email: merged.email ?? null,
     phone: merged.phone ?? null,
     address: merged.address ?? null,
@@ -939,7 +1022,7 @@ export async function createSponsor(payload: Partial<Sponsor>) {
     content: payload.content?.trim() || payload.summary?.trim() || title,
     category: "sponsor",
     featured_image_url: payload.featured_image_url ?? null,
-    author: "HFN Media",
+    author: "NPBF Media",
     slug: payload.slug?.trim() || `${slugify(title)}-${Date.now()}`,
     status: payload.status ?? "published",
     featured: payload.featured ?? false,
@@ -957,7 +1040,7 @@ export async function createSponsor(payload: Partial<Sponsor>) {
       summary: normalized.summary ?? "",
       content: normalized.content ?? "",
       category: normalized.category ?? "sponsor",
-      author: normalized.author ?? "HFN Media",
+      author: normalized.author ?? "NPBF Media",
       slug: normalized.slug ?? `sponsor-${Date.now()}`,
       status: normalized.status ?? "published",
       featured: normalized.featured ?? false,
@@ -1127,7 +1210,7 @@ export async function createGallery(payload: Partial<Gallery>) {
     content: payload.content?.trim() || "[]",
     category: payload.category?.trim() || "bento-large",
     featured_image_url: payload.featured_image_url ?? null,
-    author: "HFN Media",
+    author: "NPBF Media",
     slug: payload.slug?.trim() || `${slugify(title)}-${Date.now()}`,
     status: payload.status ?? "published",
     featured: payload.featured ?? true,
@@ -1145,7 +1228,7 @@ export async function createGallery(payload: Partial<Gallery>) {
       summary: normalized.summary ?? "",
       content: normalized.content ?? "[]",
       category: normalized.category ?? "bento-large",
-      author: normalized.author ?? "HFN Media",
+      author: normalized.author ?? "NPBF Media",
       slug: normalized.slug ?? `gallery-${Date.now()}`,
       status: normalized.status ?? "published",
       featured: normalized.featured ?? true,
@@ -1326,7 +1409,7 @@ export async function createEvent(payload: Partial<Event>) {
     content: payload.content?.trim() || "",
     category: payload.category?.trim() || "EVENT",
     featured_image_url: payload.featured_image_url ?? null,
-    author: "HFN Media",
+    author: "NPBF Media",
     slug: payload.slug?.trim() || `${slugify(title)}-${Date.now()}`,
     status: payload.status ?? "published",
     featured: payload.featured ?? true,
@@ -1348,7 +1431,7 @@ export async function createEvent(payload: Partial<Event>) {
       summary: normalized.summary ?? "",
       content: normalized.content ?? "",
       category: normalized.category ?? "EVENT",
-      author: normalized.author ?? "HFN Media",
+      author: normalized.author ?? "NPBF Media",
       slug: normalized.slug ?? `event-${Date.now()}`,
       status: normalized.status ?? "published",
       featured: normalized.featured ?? true,

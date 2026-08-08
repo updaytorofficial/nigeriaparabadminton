@@ -1,6 +1,6 @@
-# Handball Federation Management System
+# Nigeria Parabadminton Federation
 
-Production-ready foundation for a federation website + admin CMS using:
+Federation website + admin CMS foundation using:
 
 - React + Vite + TypeScript
 - Tailwind CSS
@@ -13,23 +13,25 @@ Production-ready foundation for a federation website + admin CMS using:
 
 1. Install dependencies:
    - `npm install`
-2. Create environment file:
-   - copy `.env.example` to `.env`
+2. Environment is already configured in `.env.local` (see `.env.example`).
 3. Run app:
    - `npm run dev`
 
 ## Supabase Setup
 
-1. Create a Supabase project.
-2. Run SQL migrations from:
-   - `supabase/migrations/0001_initial_schema.sql`
-   - `supabase/migrations/0002_extended_modules.sql`
-3. Create storage buckets:
-   - `logos`, `news`, `players`, `teams`, `gallery`, `documents`, `videos`, `sponsors`, `partners`, `events`
-4. Add your first admin:
-   - Create auth user in Supabase Auth
-   - Insert same user id into `admins` table
-5. Enable realtime for `fixtures` table (migration includes publication).
+App credentials in `.env.local` / `.env.example`:
+
+- Project ref: `nnyzfpugxjhafbquhfmk`
+- URL: `https://nnyzfpugxjhafbquhfmk.supabase.co`
+
+Apply SQL from `supabase/migrations/` (or the consolidated `supabase/setup_real_project.sql`) in the Supabase SQL Editor for that project.
+
+Default admin (after running the admin seed migration):
+
+- Email: `admin@nigeriaparabadminton.com`
+- Password: `Naijaadminparabadminton_2026!!!@$`
+
+Sign in at `/admin/login`. Change the password anytime from **Admin → Account**.
 
 ## Current Implemented Modules
 
