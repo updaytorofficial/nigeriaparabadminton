@@ -37,7 +37,7 @@ const fallbackPresidentMessage: PresidentMessage = {
   message:
     "It is with great pride and honor that I welcome you to our official platform. Together, let's continue to grow para badminton and inspire the next generation of champions.",
   signature_url: null,
-  button_text: "Read More",
+  button_text: "About the President",
   button_link: "/president-message",
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
@@ -627,6 +627,8 @@ export async function createPlayer(payload: Partial<Player>) {
     notable_achievements: payload.notable_achievements?.trim() || null,
     biography: payload.biography?.trim() || null,
     profile_photo_url: payload.profile_photo_url ?? null,
+    contact_email: payload.contact_email?.trim() || null,
+    contact_phone: payload.contact_phone?.trim() || null,
     slug: payload.slug?.trim() || slugify(payload.full_name),
     status: payload.status ?? "published",
     featured: payload.featured ?? false,
@@ -635,6 +637,59 @@ export async function createPlayer(payload: Partial<Player>) {
   const { data, error } = await supabase.from("players").insert(normalized).select("*").single();
   if (error) throw error;
   return data as Player;
+}
+
+/** Public self-registration — always saved as draft for admin review/publish. */
+export async function registerPlayerPublic(
+  payload: Partial<Player> & { full_name: string; state: string; sport_class: string },
+) {
+  if (!payload.full_name?.trim()) throw new Error("Full name is required.");
+  if (!payload.state?.trim()) throw new Error("State represented is required.");
+  const sportClass = payload.sport_class?.trim() || "";
+  if (!sportClass) throw new Error("Para badminton sport class is required.");
+  if (!payload.contact_email?.trim()) throw new Error("Contact email is required.");
+
+  const baseSlug = slugify(payload.full_name);
+  const uniqueSlug = `${baseSlug}-${Date.now().toString(36)}`;
+
+  const normalized: Partial<Player> = {
+    full_name: payload.full_name.trim(),
+    sport_class: sportClass,
+    position: sportClass,
+    club: payload.club?.trim() || "",
+    state: payload.state.trim(),
+    nationality: payload.nationality?.trim() || "Nigeria",
+    nickname: payload.nickname?.trim() || null,
+    date_of_birth: payload.date_of_birth || null,
+    dominant_hand: payload.dominant_hand?.trim() || null,
+    year_started:
+      payload.year_started != null && String(payload.year_started).trim() !== ""
+        ? Number(payload.year_started)
+        : null,
+    events: payload.events?.trim() || null,
+    doubles_partner: payload.doubles_partner?.trim() || null,
+    national_team_status: payload.national_team_status?.trim() || "Prospect",
+    biography: payload.biography?.trim() || null,
+    profile_photo_url: payload.profile_photo_url ?? null,
+    contact_email: payload.contact_email.trim(),
+    contact_phone: payload.contact_phone?.trim() || null,
+    matches_played: 0,
+    matches_won: 0,
+    matches_lost: 0,
+    win_percentage: 0,
+    ranking_points: 0,
+    gold_medals: 0,
+    silver_medals: 0,
+    bronze_medals: 0,
+    slug: uniqueSlug,
+    status: "draft",
+    featured: false,
+  };
+
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { data, error } = await supabase.from("players").insert(normalized).select("id, full_name, status, slug").single();
+  if (error) throw error;
+  return data as Pick<Player, "id" | "full_name" | "status" | "slug">;
 }
 
 export async function updatePlayer(id: string, payload: Partial<Player>) {

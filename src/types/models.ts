@@ -70,6 +70,8 @@ export interface Player extends BaseModel {
   best_national_ranking: string | null;
   best_international_ranking: string | null;
   notable_achievements: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
 }
 
 export interface Team extends BaseModel {

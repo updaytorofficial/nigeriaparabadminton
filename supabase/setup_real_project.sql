@@ -1004,3 +1004,28 @@ where sport_class is null
 
 comment on column public.players.sport_class is 'Para badminton sport class: WH1, WH2, SL3, SL4, SU5, SH6';
 comment on column public.players.events is 'Comma-separated events: Singles, Doubles, Mixed Doubles';
+
+-- 0020_player_registration.sql
+alter table public.players
+  add column if not exists contact_email text,
+  add column if not exists contact_phone text;
+
+comment on column public.players.contact_email is 'Contact email from self-registration or admin entry';
+comment on column public.players.contact_phone is 'Contact phone from self-registration or admin entry';
+
+drop policy if exists "Anyone can submit draft player registration" on public.players;
+create policy "Anyone can submit draft player registration"
+on public.players
+for insert
+with check (
+  status = 'draft'
+  and featured = false
+  and full_name is not null
+  and length(btrim(full_name)) >= 2
+  and state is not null
+  and length(btrim(state)) >= 2
+  and (
+    (sport_class is not null and length(btrim(sport_class)) > 0)
+    or (position is not null and length(btrim(position)) > 0)
+  )
+);

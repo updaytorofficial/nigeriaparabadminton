@@ -43,6 +43,7 @@ import {
   getPlayers,
   getPublishedPlayers,
   getPlayerBySlug,
+  registerPlayerPublic,
   getPresidentMessage,
   getPublishedNews,
   runLocalHeroSlidesToNewsMigration,
@@ -760,7 +761,10 @@ function isLayoutVisible(layout: Record<string, unknown>, key: string, fallback 
 
 function resolvePresidentButtonLink(buttonLink: string | null | undefined) {
   const link = buttonLink?.trim();
-  if (!link || link === "#") return "/president-message";
+  // Treat empty, hash, or home as the dedicated About the President page
+  if (!link || link === "#" || link === "/" || link.toLowerCase() === "/home") {
+    return "/president-message";
+  }
   return link;
 }
 
@@ -1067,7 +1071,7 @@ function PublicLayout({
             <FaBars />
           </button>
           <nav className="hidden items-center gap-5 text-xs font-bold uppercase tracking-wide text-[#006b3f] md:flex">
-            <Link to="/">Home</Link><Link to="/news">News</Link><Link to="/fixtures">Fixtures</Link><Link to="/teams">Teams</Link><Link to="/players">Players</Link><Link to="/board-members">Board Members</Link><Link to="/results">Results</Link><Link to="/standings">Standings</Link>
+            <Link to="/">Home</Link><Link to="/news">News</Link><Link to="/fixtures">Fixtures</Link><Link to="/teams">Teams</Link><Link to="/players">Players</Link><Link to="/register">Register</Link><Link to="/board-members">Board Members</Link><Link to="/results">Results</Link><Link to="/standings">Standings</Link>
             <form
               className="flex items-center gap-2 rounded border border-[#d9e7da] px-2 py-1"
               onSubmit={(e) => {
@@ -1093,6 +1097,7 @@ function PublicLayout({
               <Link to="/fixtures" onClick={() => setMobileMenuOpen(false)}>Fixtures</Link>
               <Link to="/teams" onClick={() => setMobileMenuOpen(false)}>Teams</Link>
               <Link to="/players" onClick={() => setMobileMenuOpen(false)}>Players</Link>
+              <Link to="/register" onClick={() => setMobileMenuOpen(false)}>Register</Link>
               <Link to="/board-members" onClick={() => setMobileMenuOpen(false)}>Board Members</Link>
               <Link to="/results" onClick={() => setMobileMenuOpen(false)}>Results</Link>
               <Link to="/standings" onClick={() => setMobileMenuOpen(false)}>Standings</Link>
@@ -1212,43 +1217,52 @@ function HomePage() {
 
       <section style={{ order: orderOf("presidentAndNews") }} className="mt-4 grid gap-4 lg:grid-cols-[1fr_2fr]">
         {isVisible("showPresidentSection", true) && president && (
-          <article className="rounded-2xl border border-[#d4e8dc] bg-white p-4">
-            <p className="text-xs font-bold uppercase text-[#006b3f]">President's Message</p>
-            <div className="mt-3 flex gap-3">
-              <div className="h-28 w-20 shrink-0 overflow-hidden rounded bg-slate-200">
-                {president.photo_url ? (
-                  <img
-                    src={president.photo_url}
-                    alt={president.president_name}
-                    className="h-full w-full object-cover object-[center_20%]"
-                  />
-                ) : null}
+          <article className="relative overflow-hidden rounded-2xl border border-[#d4e8dc] bg-white">
+            <div className="absolute inset-y-0 left-0 w-1 bg-[#008751]" aria-hidden />
+            <div className="bg-[linear-gradient(135deg,#f5f9f6_0%,#ffffff_55%)] p-5 md:p-6">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#006b3f]">About the President</p>
+              <div className="mt-4 flex gap-4">
+                <div className="h-32 w-24 shrink-0 overflow-hidden rounded-xl bg-[#e8f5ee] shadow-sm ring-1 ring-[#d4e8dc]">
+                  {president.photo_url ? (
+                    <img
+                      src={president.photo_url}
+                      alt={president.president_name}
+                      className="h-full w-full object-cover object-[center_20%]"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center bg-[linear-gradient(160deg,#004d2c,#008751)] text-[10px] font-bold uppercase tracking-wide text-white/80">
+                      Photo
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-lg font-black leading-tight text-[#0f172a]">{president.president_name}</h3>
+                  <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#008751]">{president.position}</p>
+                  <p className="mt-3 text-xs leading-6 text-slate-600">
+                    {president.message.length > 150 ? `${president.message.slice(0, 150).trim()}…` : president.message}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-[#006b3f]">{president.president_name}</h3>
-                <p className="text-xs text-slate-500">{president.position}</p>
-                <p className="mt-2 text-xs leading-5 text-slate-600">
-                  {president.message.length > 130 ? `${president.message.slice(0, 130)}...` : president.message}
-                </p>
-              </div>
+              {isInternalAppLink(resolvePresidentButtonLink(president.button_link)) ? (
+                <Link
+                  to="/president-message"
+                  className="mt-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#006b3f] transition hover:text-[#008751]"
+                >
+                  {president.button_text?.trim() || "About the President"}
+                  <span aria-hidden>→</span>
+                </Link>
+              ) : (
+                <a
+                  className="mt-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#006b3f] transition hover:text-[#008751]"
+                  href={resolvePresidentButtonLink(president.button_link)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {president.button_text?.trim() || "About the President"}
+                  <span aria-hidden>→</span>
+                </a>
+              )}
             </div>
-            {isInternalAppLink(resolvePresidentButtonLink(president.button_link)) ? (
-              <Link
-                to={resolvePresidentButtonLink(president.button_link)}
-                className="mt-3 block rounded bg-[#008751] py-2 text-center text-xs font-bold text-white transition hover:bg-[#007a45]"
-              >
-                {president.button_text}
-              </Link>
-            ) : (
-              <a
-                className="mt-3 block rounded bg-[#008751] py-2 text-center text-xs font-bold text-white transition hover:bg-[#007a45]"
-                href={resolvePresidentButtonLink(president.button_link)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {president.button_text}
-              </a>
-            )}
           </article>
         )}
         {isVisible("showLatestNews", true) && <article className="rounded-2xl border border-[#d4e8dc] bg-white p-4">
@@ -1523,37 +1537,83 @@ function GalleryDetailPage() {
 }
 
 function PresidentMessagePage() {
-  const { data: president, isLoading } = useQuery({ queryKey: ["president"], queryFn: getPresidentMessage });
+  const { data: president, isLoading, isError } = useQuery({ queryKey: ["president"], queryFn: getPresidentMessage });
   if (isLoading) {
     return (
       <PublicLayout>
-        <div className="rounded-2xl border border-[#d4e8dc] bg-white p-6 text-sm text-slate-500">Loading president&apos;s message...</div>
+        <div className="rounded-2xl border border-[#d4e8dc] bg-white p-6 text-sm text-slate-500">Loading about the president…</div>
       </PublicLayout>
     );
   }
-  if (!president) return <Navigate to="/" replace />;
+  if (isError || !president) {
+    return (
+      <PublicLayout>
+        <div className="rounded-2xl border border-[#d4e8dc] bg-white px-6 py-12 text-center">
+          <h1 className="text-xl font-black text-[#0f172a]">About the President</h1>
+          <p className="mt-2 text-sm text-slate-600">The president profile could not be loaded right now.</p>
+          <Link to="/" className="mt-5 inline-block text-xs font-bold text-[#006b3f] hover:text-[#008751]">
+            ← Back to Home
+          </Link>
+        </div>
+      </PublicLayout>
+    );
+  }
+
+  const paragraphs = president.message
+    .split(/\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const lead = paragraphs[0] ?? "";
+  const rest = paragraphs.slice(1);
 
   return (
     <PublicLayout>
-      <article className="rounded-2xl border border-[#d4e8dc] bg-white p-6 md:p-8">
-        <p className="text-xs font-bold uppercase tracking-wide text-[#006b3f]">President&apos;s Message</p>
-        <div className="mt-5 flex flex-col gap-6 md:flex-row md:items-start">
-          {president.photo_url ? (
-            <img
-              src={president.photo_url}
-              alt={president.president_name}
-              className="h-72 w-56 shrink-0 rounded-xl border border-[#e2e8f0] object-cover object-[center_20%]"
-            />
-          ) : null}
-          <div className="flex-1">
-            <h1 className="text-2xl font-bold text-[#006b3f] md:text-3xl">{president.president_name}</h1>
-            <p className="mt-1 text-sm text-slate-500">{president.position}</p>
-            <div className="mt-5 whitespace-pre-wrap text-sm leading-7 text-slate-700 md:text-base">{president.message}</div>
+      <article className="overflow-hidden rounded-2xl border border-[#d4e8dc] bg-white shadow-sm">
+        <div className="relative overflow-hidden bg-[linear-gradient(120deg,#004d2c_0%,#008751_55%,#2bb673_100%)] px-6 py-10 text-white md:px-10 md:py-14">
+          <div className="pointer-events-none absolute -right-16 top-0 h-64 w-64 rounded-full bg-white/10 blur-2xl" aria-hidden />
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-white/80">About the President</p>
+          <h1 className="mt-3 max-w-3xl text-3xl font-black leading-tight md:text-5xl">{president.president_name}</h1>
+          <p className="mt-3 text-sm font-medium text-[#ccead2] md:text-base">{president.position}</p>
+        </div>
+
+        <div className="grid gap-8 p-6 md:grid-cols-[280px_1fr] md:gap-10 md:p-10">
+          <div>
+            <div className="mx-auto aspect-[4/5] w-full max-w-[280px] overflow-hidden rounded-2xl bg-[#e8f5ee] shadow-md ring-1 ring-[#d4e8dc]">
+              {president.photo_url ? (
+                <img
+                  src={president.photo_url}
+                  alt={president.president_name}
+                  className="h-full w-full object-cover object-[center_18%]"
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center bg-[linear-gradient(160deg,#004d2c,#008751)] text-xs font-bold uppercase tracking-wide text-white/80">
+                  President photo
+                </div>
+              )}
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#006b3f]">Leadership profile</p>
+            {lead ? (
+              <div className="mt-4 border-l-4 border-[#008751] pl-4">
+                <p className="text-base font-medium leading-8 text-[#0f172a] md:text-lg md:leading-9">{lead}</p>
+              </div>
+            ) : null}
+            {rest.length ? (
+              <div className="mt-6 space-y-4 text-sm leading-7 text-slate-700 md:text-[15px] md:leading-8">
+                {rest.map((paragraph) => (
+                  <p key={paragraph.slice(0, 48)}>{paragraph}</p>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
-        <Link to="/" className="mt-8 inline-block text-xs font-bold text-[#006b3f] hover:text-[#008751]">
-          ← Back to Home
-        </Link>
+
+        <div className="border-t border-[#d4e8dc] px-6 py-4 md:px-10">
+          <Link to="/" className="text-xs font-bold text-[#006b3f] hover:text-[#008751]">
+            ← Back to Home
+          </Link>
+        </div>
       </article>
     </PublicLayout>
   );
@@ -1612,9 +1672,17 @@ function PlayersPage() {
   const { data: players = [], isPending } = useQuery({ queryKey: ["published-players"], queryFn: getPublishedPlayers });
   return (
     <PublicLayout>
-      <div className="mb-4">
-        <h1 className="text-2xl font-black text-[#004d2c]">National Players</h1>
-        <p className="mt-1 text-sm text-slate-600">Click any athlete to open their full profile.</p>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-black text-[#004d2c]">National Players</h1>
+          <p className="mt-1 text-sm text-slate-600">Click any athlete to open their full profile.</p>
+        </div>
+        <Link
+          to="/register"
+          className="inline-flex items-center justify-center rounded-md bg-[#008751] px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-[#007a45]"
+        >
+          Register as a Player
+        </Link>
       </div>
       {isPending ? (
         <p className="py-12 text-center text-sm text-slate-500">Loading players…</p>
@@ -1655,6 +1723,227 @@ function PlayersPage() {
           {!players.length ? <p className="col-span-full text-sm text-slate-500">No published players yet.</p> : null}
         </div>
       )}
+    </PublicLayout>
+  );
+}
+
+function PlayerRegistrationPage() {
+  const form = useForm<Partial<Player>>({
+    defaultValues: {
+      full_name: "",
+      nickname: "",
+      state: "",
+      club: "",
+      nationality: "Nigeria",
+      sport_class: "",
+      dominant_hand: "",
+      year_started: undefined,
+      events: "",
+      doubles_partner: "",
+      national_team_status: "Prospect",
+      biography: "",
+      contact_email: "",
+      contact_phone: "",
+      date_of_birth: "",
+    },
+  });
+  const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+
+  const mutation = useMutation({
+    mutationFn: registerPlayerPublic,
+    onSuccess: () => {
+      setSubmitted(true);
+      form.reset();
+      setSelectedEvents([]);
+      setPhoto(null);
+      showToast({ type: "success", message: "Registration submitted. The federation will review your profile." });
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Registration failed. Please try again.";
+      showToast({ type: "error", message });
+    },
+  });
+
+  const toggleEvent = (eventName: string) => {
+    setSelectedEvents((prev) => (prev.includes(eventName) ? prev.filter((item) => item !== eventName) : [...prev, eventName]));
+  };
+
+  if (submitted) {
+    return (
+      <PublicLayout>
+        <div className="mx-auto max-w-2xl rounded-2xl border border-[#d4e8dc] bg-white px-6 py-12 text-center shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#006b3f]">Registration received</p>
+          <h1 className="mt-3 text-2xl font-black text-[#0f172a]">Thank you for registering</h1>
+          <p className="mt-3 text-sm leading-7 text-slate-600">
+            Your player details have been synced to the federation for review. Once approved by an administrator, your profile will appear on the national players page.
+          </p>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              className="rounded-md bg-[#008751] px-5 py-2.5 text-xs font-bold uppercase tracking-wide text-white"
+              onClick={() => setSubmitted(false)}
+            >
+              Submit another
+            </button>
+            <Link to="/players" className="rounded-md border border-[#d4e8dc] px-5 py-2.5 text-xs font-bold uppercase tracking-wide text-[#006b3f]">
+              View players
+            </Link>
+          </div>
+        </div>
+      </PublicLayout>
+    );
+  }
+
+  return (
+    <PublicLayout>
+      <div className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-[#d4e8dc] bg-white shadow-sm">
+        <div className="bg-[linear-gradient(120deg,#004d2c,#008751)] px-6 py-8 text-white md:px-8">
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/80">Nigeria Parabadminton Federation</p>
+          <h1 className="mt-2 text-2xl font-black md:text-3xl">Player Registration</h1>
+          <p className="mt-2 max-w-xl text-sm text-[#ccead2]">
+            Submit your athlete details. Registrations sync to Admin → Players as drafts until published.
+          </p>
+        </div>
+
+        <form
+          className="grid gap-4 p-6 md:grid-cols-2 md:p-8"
+          onSubmit={form.handleSubmit(async (values) => {
+            await mutation.mutateAsync({
+              full_name: values.full_name ?? "",
+              state: values.state ?? "",
+              sport_class: values.sport_class ?? "",
+              nickname: values.nickname,
+              club: values.club,
+              nationality: values.nationality,
+              dominant_hand: values.dominant_hand,
+              year_started: values.year_started,
+              events: selectedEvents.join(", "),
+              doubles_partner: values.doubles_partner,
+              national_team_status: values.national_team_status,
+              biography: values.biography,
+              contact_email: values.contact_email ?? "",
+              contact_phone: values.contact_phone,
+              date_of_birth: values.date_of_birth || null,
+              profile_photo_url: photo,
+            });
+          })}
+        >
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Profile photo</label>
+            <input
+              type="file"
+              accept="image/*"
+              className="block w-full text-xs"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                void compressImageFile(file, 640)
+                  .then((compressed) => setPhoto(compressed))
+                  .catch((error: unknown) => {
+                    const message = error instanceof Error ? error.message : "Could not process image.";
+                    showToast({ type: "error", message });
+                  });
+              }}
+            />
+            {photo ? <img src={photo} alt="Preview" className="mt-3 h-28 w-28 rounded-xl border object-cover object-top" /> : null}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Full name *</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("full_name", { required: true })} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Nickname</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("nickname")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">State represented *</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("state", { required: true })} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Club / academy</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("club")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Nationality</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("nationality")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Date of birth</label>
+            <input type="date" className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("date_of_birth")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Sport class *</label>
+            <select className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("sport_class", { required: true })}>
+              <option value="">Select class</option>
+              {["WH1", "WH2", "SL3", "SL4", "SU5", "SH6"].map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Dominant hand</label>
+            <select className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("dominant_hand")}>
+              <option value="">Select</option>
+              <option value="Right">Right</option>
+              <option value="Left">Left</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Year started</label>
+            <input type="number" min={1980} max={2100} className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("year_started")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">National team status</label>
+            <select className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("national_team_status")}>
+              {["Prospect", "Active", "Reserve", "Former", "Not Applicable"].map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="mb-2 block text-xs font-semibold text-slate-600">Events</label>
+            <div className="flex flex-wrap gap-3">
+              {["Singles", "Doubles", "Mixed Doubles"].map((eventName) => (
+                <label key={eventName} className="inline-flex items-center gap-2 rounded border border-[#d4e8dc] px-3 py-2 text-sm">
+                  <input type="checkbox" checked={selectedEvents.includes(eventName)} onChange={() => toggleEvent(eventName)} />
+                  {eventName}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Doubles partner</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("doubles_partner")} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Contact phone</label>
+            <input className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("contact_phone")} />
+          </div>
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Contact email *</label>
+            <input type="email" className="w-full rounded border border-[#d4e8dc] p-2.5" {...form.register("contact_email", { required: true })} />
+          </div>
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Short biography</label>
+            <textarea className="w-full rounded border border-[#d4e8dc] p-2.5" rows={4} {...form.register("biography")} />
+          </div>
+
+          <div className="md:col-span-2 flex flex-wrap items-center gap-3 border-t border-[#d4e8dc] pt-4">
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              className="rounded-md bg-[#008751] px-6 py-2.5 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-[#007a45] disabled:opacity-70"
+            >
+              {mutation.isPending ? "Submitting…" : "Submit registration"}
+            </button>
+            <p className="text-xs text-slate-500">Saved as draft for admin review — not published immediately.</p>
+          </div>
+        </form>
+      </div>
     </PublicLayout>
   );
 }
@@ -2566,6 +2855,8 @@ function AdminPlayersPage() {
     best_international_ranking: "",
     notable_achievements: "",
     biography: "",
+    contact_email: "",
+    contact_phone: "",
     status: "published",
     featured: false,
   };
@@ -2822,6 +3113,14 @@ function AdminPlayersPage() {
         </div>
 
         {sectionTitle("Short Biography")}
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Contact email</label>
+          <input type="email" className="w-full rounded border p-2" {...form.register("contact_email")} />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Contact phone</label>
+          <input className="w-full rounded border p-2" {...form.register("contact_phone")} />
+        </div>
         <div className="col-span-full">
           <label className="mb-1 block text-xs font-semibold text-slate-600">50–100 word career description</label>
           <textarea
@@ -2866,7 +3165,20 @@ function AdminPlayersPage() {
                 ) : null}
               </div>
               <div className="flex-1">
-                <h3 className="font-semibold">{item.full_name}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-semibold">{item.full_name}</h3>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                      item.status === "published"
+                        ? "bg-[#e8f5ee] text-[#006b3f]"
+                        : item.status === "draft"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
                 <p className="text-sm text-slate-600">
                   {item.sport_class || item.position || "—"} · {item.state}
                   {item.club ? ` · ${item.club}` : ""}
@@ -2874,6 +3186,11 @@ function AdminPlayersPage() {
                 <p className="mt-1 text-xs text-slate-500">
                   {[item.events, item.national_team_status].filter(Boolean).join(" · ") || "No playing info yet"}
                 </p>
+                {item.contact_email || item.contact_phone ? (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {[item.contact_email, item.contact_phone].filter(Boolean).join(" · ")}
+                  </p>
+                ) : null}
               </div>
             </div>
             <div className="mt-2 flex gap-2">
@@ -3771,11 +4088,15 @@ function AdminPresidentPage() {
   const { data } = useQuery({ queryKey: ["president"], queryFn: getPresidentMessage });
   const [selectedPresidentPhoto, setSelectedPresidentPhoto] = useState<string | null>(null);
   const form = useForm<Partial<PresidentMessage>>({
-    defaultValues: { president_name: "", position: "", message: "", button_text: "Read More", button_link: "/president-message", status: "published", featured: true, slug: "president-message" },
+    defaultValues: { president_name: "", position: "", message: "", button_text: "About the President", button_link: "/president-message", status: "published", featured: true, slug: "president-message" },
   });
   useEffect(() => {
     if (data) {
-      form.reset(data);
+      form.reset({
+        ...data,
+        button_text: data.button_text?.trim() || "About the President",
+        button_link: data.button_link?.trim() || "/president-message",
+      });
       setSelectedPresidentPhoto(data.photo_url ?? null);
     }
   }, [data, form]);
@@ -3783,19 +4104,20 @@ function AdminPresidentPage() {
     mutationFn: upsertPresidentMessage,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["president"] });
-      notifySuccess("President message");
+      notifySuccess("President profile");
     },
-    onError: handleMutationError("President message", "save"),
+    onError: handleMutationError("President profile", "save"),
   });
   return (
     <AdminLayout>
-      <h1 className="text-2xl font-bold text-navy">President Message</h1>
+      <h1 className="text-2xl font-bold text-[#0f172a]">About the President</h1>
+      <p className="mt-1 text-sm text-slate-600">Manage the public leadership profile shown on the homepage and About the President page.</p>
       <form className="mt-4 grid gap-3 rounded-xl bg-white p-4" onSubmit={form.handleSubmit(async (values) => {
         await mutation.mutateAsync({
           president_name: values.president_name,
           position: values.position,
           message: values.message,
-          button_text: values.button_text,
+          button_text: values.button_text?.trim() || "About the President",
           button_link: values.button_link,
           status: values.status,
           featured: values.featured,
@@ -3827,12 +4149,12 @@ function AdminPresidentPage() {
         {selectedPresidentPhoto ? (
           <img src={selectedPresidentPhoto} alt="President preview" className="h-40 w-32 rounded border object-cover object-[center_20%]" />
         ) : null}
-        <textarea className="rounded border p-2" placeholder="Welcome Message" rows={6} {...form.register("message")} />
+        <textarea className="rounded border p-2" placeholder="About / welcome message" rows={6} {...form.register("message")} />
         <div className="grid gap-2 md:grid-cols-2">
           <input className="rounded border p-2" placeholder="Button Text" {...form.register("button_text")} />
           <input className="rounded border p-2" placeholder="Button Link (default: /president-message)" {...form.register("button_link")} />
         </div>
-        <button className="rounded bg-navy px-4 py-2 text-white">Save Message</button>
+        <button className="rounded bg-[#008751] px-4 py-2 text-white">Save President Profile</button>
       </form>
     </AdminLayout>
   );
@@ -4815,6 +5137,7 @@ function App() {
         <Route path="/news/:slug" element={<NewsDetailPage />} />
         <Route path="/players" element={<PlayersPage />} />
         <Route path="/players/:slug" element={<PlayerDetailPage />} />
+        <Route path="/register" element={<PlayerRegistrationPage />} />
         <Route path="/teams" element={<TeamsPage />} />
         <Route path="/board-members" element={<BoardMembersPage />} />
         <Route path="/president-message" element={<PresidentMessagePage />} />
